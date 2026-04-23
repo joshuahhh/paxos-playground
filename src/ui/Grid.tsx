@@ -1,18 +1,19 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Simulation } from '../sim/engine';
 import type { MessageId, NodeAddr } from '../sim/types';
 
 interface Props<Msg> {
   sim: Simulation<Msg>;
   onAction: (addr: NodeAddr, actionName: string) => void;
-  onDeliver: (messageId: MessageId) => void;
-  onDrop: (messageId: MessageId) => void;
+  onDeliver: (sendStepIdx: number, outIdx: number) => void;
+  onDrop: (sendStepIdx: number, outIdx: number) => void;
 }
 
 const COLUMN_WIDTH = 220;
-const ROW_HEIGHT = 64;
+const MIN_ROW_HEIGHT = 60;
 const HEADER_HEIGHT = 40;
 const CELL_PAD_X = 16;
-const CELL_PAD_Y = 8;
+const CELL_PAD_Y = 14;
 
 export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
   const labelFor = (msg: Msg): string => sim.renderMessage(msg);
@@ -21,28 +22,97 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
   const columnIndex: Record<NodeAddr, number> = {};
   nodes.forEach((a, i) => (columnIndex[a] = i));
 
+  // Event placement: keep a single "bottom row" and place each new event on
+  // it, unless the event would collide with something already on that row —
+  // either because its column is already occupied, or because (for a receive)
+  // its causal predecessor is on that row. In those cases, start a new row.
+  const lastRowInCol: Record<NodeAddr, number> = {};
+  for (const a of nodes) lastRowInCol[a] = -1;
+
   const rowOf: Record<string, number> = {};
-  sim.events.forEach((ev, i) => (rowOf[ev.id] = i));
-  const maxRows = sim.events.length;
+  const rowEvents: Record<number, string[]> = {};
+  const rowHasCol: Record<number, Record<NodeAddr, boolean>> = {};
+  let bottomRow = -1;
 
-  const pendingByNode: Record<NodeAddr, MessageId[]> = {};
-  for (const a of nodes) pendingByNode[a] = [];
-  for (const id of Object.keys(sim.messages)) {
-    const m = sim.messages[id];
-    if (m.status.kind === 'pending') pendingByNode[m.to].push(id);
+  for (const ev of sim.events) {
+    let bump = bottomRow < 0;
+    if (!bump && rowHasCol[bottomRow]?.[ev.node]) bump = true;
+    if (!bump && ev.kind === 'receive') {
+      const sendId = sim.messages[ev.messageId].sentAtEventId;
+      if (rowOf[sendId] === bottomRow) bump = true;
+    }
+    if (bump) bottomRow += 1;
+    rowOf[ev.id] = bottomRow;
+    rowHasCol[bottomRow] = rowHasCol[bottomRow] ?? {};
+    rowHasCol[bottomRow][ev.node] = true;
+    (rowEvents[bottomRow] = rowEvents[bottomRow] ?? []).push(ev.id);
+    lastRowInCol[ev.node] = bottomRow;
   }
-  const maxPending = Math.max(0, ...nodes.map((a) => pendingByNode[a].length));
-  const pendingRows = Math.max(1, maxPending);
 
+  const pendingIds = Object.keys(sim.messages)
+    .filter((id) => sim.messages[id].status.kind === 'pending')
+    .sort(
+      (a, b) => Number(a.split('_')[1] ?? 0) - Number(b.split('_')[1] ?? 0),
+    );
+  const pendingTargetRow: Record<MessageId, number> = {};
+  for (const id of pendingIds) {
+    const m = sim.messages[id];
+    const sendRow = rowOf[m.sentAtEventId] ?? -1;
+    const row = Math.max(lastRowInCol[m.to] + 1, sendRow + 1);
+    pendingTargetRow[id] = row;
+    lastRowInCol[m.to] = row;
+  }
+
+  const totalRows = Math.max(
+    1,
+    ...Object.values(lastRowInCol).map((r) => r + 1),
+  );
+
+  // Measure event cell heights so rows can grow to fit content.
+  const cellRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [heights, setHeights] = useState<Record<string, number>>({});
+
+  useLayoutEffect(() => {
+    const measured: Record<string, number> = {};
+    cellRefs.current.forEach((el, id) => {
+      measured[id] = el.getBoundingClientRect().height;
+    });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHeights((prev) => {
+      const keys = new Set([...Object.keys(prev), ...Object.keys(measured)]);
+      for (const k of keys) if (prev[k] !== measured[k]) return measured;
+      return prev;
+    });
+  }, [sim]);
+
+  const rowHeights: number[] = [];
+  const rowYs: number[] = [];
+  let y = HEADER_HEIGHT;
+  for (let r = 0; r < totalRows; r++) {
+    let maxCell = 0;
+    for (const evId of rowEvents[r] ?? []) {
+      const h = heights[evId];
+      if (h !== undefined) maxCell = Math.max(maxCell, h);
+    }
+    const h = Math.max(MIN_ROW_HEIGHT, maxCell + CELL_PAD_Y * 2);
+    rowHeights.push(h);
+    rowYs.push(y);
+    y += h;
+  }
+  const rowsBottom = y;
   const gridWidth = nodes.length * COLUMN_WIDTH;
-  const gridHeight =
-    HEADER_HEIGHT + maxRows * ROW_HEIGHT + pendingRows * ROW_HEIGHT + 80;
+  const gridHeight = rowsBottom + 80;
 
   const colCenterX = (addr: NodeAddr) =>
     columnIndex[addr] * COLUMN_WIDTH + COLUMN_WIDTH / 2;
-  const rowTopY = (row: number) => HEADER_HEIGHT + row * ROW_HEIGHT + CELL_PAD_Y;
+  const rowTopY = (row: number) => rowYs[row] + CELL_PAD_Y;
   const rowBottomY = (row: number) =>
-    HEADER_HEIGHT + (row + 1) * ROW_HEIGHT - CELL_PAD_Y;
+    rowYs[row] + rowHeights[row] - CELL_PAD_Y;
+  const cellBottomY = (row: number, eventId: string) => {
+    const h = heights[eventId];
+    if (h === undefined) return rowBottomY(row);
+    return rowYs[row] + CELL_PAD_Y + h;
+  };
 
   const arrows: React.ReactNode[] = [];
   const pendingButtons: React.ReactNode[] = [];
@@ -54,7 +124,7 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
     const sendRow = rowOf[m.sentAtEventId];
     if (sendRow === undefined) continue;
     const startX = colCenterX(m.from);
-    const startY = rowBottomY(sendRow);
+    const startY = cellBottomY(sendRow, m.sentAtEventId);
 
     if (m.status.kind === 'delivered') {
       const recvRow = rowOf[m.status.receiveEventId];
@@ -74,7 +144,9 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
       );
     } else if (m.status.kind === 'dropped') {
       const endX = colCenterX(m.to);
-      const endY = startY + 40;
+      const targetRow = sendRow + 1;
+      const endY =
+        targetRow < rowYs.length ? rowTopY(targetRow) : startY + 40;
       arrows.push(
         <ArrowLine
           key={id}
@@ -88,10 +160,8 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
         />,
       );
     } else {
-      const pendingIdx = pendingByNode[m.to].indexOf(id);
       const endX = colCenterX(m.to);
-      const endY =
-        HEADER_HEIGHT + maxRows * ROW_HEIGHT + (pendingIdx + 0.5) * ROW_HEIGHT;
+      const endY = rowTopY(pendingTargetRow[id]);
       arrows.push(
         <ArrowLine
           key={id}
@@ -117,11 +187,15 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
           <button
             className="deliver-btn"
             title="Deliver"
-            onClick={() => onDeliver(id)}
+            onClick={() => onDeliver(m.sentAtStepIdx, m.outIdx)}
           >
             ✓
           </button>
-          <button className="drop-btn" title="Drop" onClick={() => onDrop(id)}>
+          <button
+            className="drop-btn"
+            title="Drop"
+            onClick={() => onDrop(m.sentAtStepIdx, m.outIdx)}
+          >
             ✕
           </button>
         </div>,
@@ -146,8 +220,7 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
             left: i * COLUMN_WIDTH,
             top: 0,
             width: COLUMN_WIDTH,
-            height:
-              HEADER_HEIGHT + maxRows * ROW_HEIGHT + pendingRows * ROW_HEIGHT,
+            height: rowsBottom,
             borderLeft: i > 0 ? '1px dashed #333' : 'none',
           }}
         >
@@ -158,38 +231,49 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
               left: COLUMN_WIDTH / 2,
               top: HEADER_HEIGHT,
               width: 0,
-              height: maxRows * ROW_HEIGHT + pendingRows * ROW_HEIGHT,
+              height: rowsBottom - HEADER_HEIGHT,
               borderLeft: '1px solid #555',
             }}
           />
         </div>
       ))}
 
-      {sim.events.map((ev, row) => {
+      {sim.events.map((ev) => {
         const col = columnIndex[ev.node];
         const left = col * COLUMN_WIDTH + CELL_PAD_X;
-        const top = rowTopY(row);
-        const stateStr =
-          sim.nodes[ev.node].type.renderState?.(ev.stateAfter as never) ??
-          JSON.stringify(ev.stateAfter);
+        const top = rowTopY(rowOf[ev.id]);
+        const render = sim.nodes[ev.node].type.renderState;
+        const stateContent = render ? render(ev.stateAfter as never) : null;
         return (
           <div
             key={ev.id}
+            ref={(el) => {
+              if (el) cellRefs.current.set(ev.id, el);
+              else cellRefs.current.delete(ev.id);
+            }}
             className={`event-cell event-${ev.kind}`}
             style={{
               position: 'absolute',
               left,
               top,
               width: COLUMN_WIDTH - CELL_PAD_X * 2,
-              height: ROW_HEIGHT - CELL_PAD_Y * 2,
             }}
           >
             <div className="event-title">
               {ev.kind === 'action'
                 ? `▶ ${ev.actionName}`
-                : `◀ recv ${labelFor(sim.messages[ev.messageId].msg)}`}
+                : `▶ ${labelFor(sim.messages[ev.messageId].msg)}`}
             </div>
-            <div className="event-state">{stateStr}</div>
+            {ev.logs.length > 0 && (
+              <div className="event-logs">
+                {ev.logs.map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
+              </div>
+            )}
+            {stateContent != null && (
+              <div className="event-state">{stateContent}</div>
+            )}
           </div>
         );
       })}
@@ -223,9 +307,8 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
 
       {nodes.map((addr, i) => {
         const node = sim.nodes[addr];
-        const actions = Object.keys(node.type.autonomousActions);
-        const top =
-          HEADER_HEIGHT + maxRows * ROW_HEIGHT + pendingRows * ROW_HEIGHT + 16;
+        const actions = Object.keys(node.type.autonomousActions ?? {});
+        const top = rowsBottom + 16;
         return (
           <div
             key={`actions-${addr}`}

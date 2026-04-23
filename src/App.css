@@ -27,6 +27,15 @@
   cursor: pointer;
 }
 
+.trace-error {
+  background: #4a2525;
+  border-bottom: 1px solid #8a3a3a;
+  color: #ffb4b4;
+  padding: 8px 20px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
 .grid-scroll {
   overflow: auto;
   padding: 20px;
@@ -64,9 +73,22 @@
 }
 
 .event-state {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.15);
   opacity: 0.8;
   font-family: ui-monospace, monospace;
   font-size: 11px;
+}
+
+.event-logs {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.15);
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  opacity: 0.75;
+  white-space: pre-wrap;
 }
 
 .action-btn {

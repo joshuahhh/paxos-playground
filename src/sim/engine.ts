@@ -1,25 +1,26 @@
 import type {
   AnyNodeType,
-  EventId,
   MessageId,
   MessageRecord,
   NodeAddr,
   NodeInstance,
   NodeType,
+  Schedule,
   SendCtx,
   SimEvent,
+  Step,
 } from './types';
 
 export interface NodeDef<Msg> {
   addr: NodeAddr;
   type: AnyNodeType<Msg>;
-  initialState?: unknown;
+  initialState?: object;
 }
 
 export function node<State, Msg>(
   addr: NodeAddr,
   type: NodeType<State, Msg>,
-  initialState?: State,
+  initialState?: Partial<State>,
 ): NodeDef<Msg> {
   return { addr, type: type as AnyNodeType<Msg>, initialState };
 }
@@ -39,14 +40,9 @@ export function createSimulation<Msg>(args: {
   const addrs = args.nodes.map((d) => d.addr);
   const nodes: Record<NodeAddr, NodeInstance<Msg>> = {};
   for (const def of args.nodes) {
-    nodes[def.addr] = {
-      addr: def.addr,
-      type: def.type,
-      state:
-        def.initialState !== undefined
-          ? structuredClone(def.initialState)
-          : def.type.initialState(def.addr, addrs),
-    };
+    const state = def.type.initialState(def.addr);
+    if (def.initialState) Object.assign(state as object, def.initialState);
+    nodes[def.addr] = { addr: def.addr, type: def.type, state };
   }
   return {
     nodes,
@@ -57,121 +53,180 @@ export function createSimulation<Msg>(args: {
   };
 }
 
-let idCounter = 0;
-const nextId = (prefix: string): string => `${prefix}_${++idCounter}`;
+const messageId = (stepIdx: number, outIdx: number) => `m_${stepIdx}_${outIdx}`;
+const eventId = (stepIdx: number) => `e_${stepIdx}`;
 
 function runHandler<Msg>(
   sim: Simulation<Msg>,
   node: NodeInstance<Msg>,
-  eventId: EventId,
+  stepIdx: number,
   fn: (ctx: SendCtx<Msg>) => void,
-): MessageId[] {
-  const sent: MessageId[] = [];
+): { sentMessageIds: MessageId[]; logs: string[] } {
+  const sentMessageIds: MessageId[] = [];
+  const logs: string[] = [];
   const ctx: SendCtx<Msg> = {
     self: node.addr,
     sendMessage: (to, msg) => {
       if (!sim.nodes[to]) {
         throw new Error(`sendMessage: unknown recipient '${to}'`);
       }
-      const id = nextId('m');
+      const outIdx = sentMessageIds.length;
+      const id = messageId(stepIdx, outIdx);
       sim.messages[id] = {
         id,
         from: node.addr,
         to,
         msg,
-        sentAtEventId: eventId,
+        sentAtStepIdx: stepIdx,
+        outIdx,
+        sentAtEventId: eventId(stepIdx),
         status: { kind: 'pending' },
       };
-      sent.push(id);
+      sentMessageIds.push(id);
+    },
+    log: (message) => {
+      logs.push(message);
     },
   };
   fn(ctx);
-  return sent;
+  return { sentMessageIds, logs };
 }
 
-export function invokeAction<Msg>(
+function applyAction<Msg>(
   sim: Simulation<Msg>,
+  stepIdx: number,
   addr: NodeAddr,
   actionName: string,
 ): Simulation<Msg> {
   const next = cloneSim(sim);
   const node = next.nodes[addr];
-  if (!node) throw new Error(`invokeAction: unknown node '${addr}'`);
-  const action = node.type.autonomousActions[actionName];
-  if (!action) throw new Error(`invokeAction: no action '${actionName}' on '${addr}'`);
+  if (!node) throw new Error(`unknown node '${addr}'`);
+  const action = node.type.autonomousActions?.[actionName];
+  if (!action) throw new Error(`no action '${actionName}' on '${addr}'`);
 
-  const eventId = nextId('e');
   const stateBefore = structuredClone(node.state);
-  const sentMessageIds = runHandler(next, node, eventId, (ctx) =>
+  const { sentMessageIds, logs } = runHandler(next, node, stepIdx, (ctx) =>
     action(node.state, ctx),
   );
   const stateAfter = structuredClone(node.state);
 
   next.events.push({
-    id: eventId,
+    id: eventId(stepIdx),
     kind: 'action',
     node: addr,
     actionName,
     sentMessageIds,
+    logs,
     stateBefore,
     stateAfter,
   });
   return next;
 }
 
-export function deliverMessage<Msg>(
+function applyDeliver<Msg>(
   sim: Simulation<Msg>,
-  messageId: MessageId,
+  stepIdx: number,
+  sendStepIdx: number,
+  outIdx: number,
 ): Simulation<Msg> {
   const next = cloneSim(sim);
-  const msgRec = next.messages[messageId];
-  if (!msgRec) throw new Error(`deliverMessage: unknown message '${messageId}'`);
+  const msgId = messageId(sendStepIdx, outIdx);
+  const msgRec = next.messages[msgId];
+  if (!msgRec) throw new Error(`unknown message ${msgId}`);
   if (msgRec.status.kind !== 'pending') {
-    throw new Error(`deliverMessage: message is ${msgRec.status.kind}`);
+    throw new Error(`message ${msgId} is ${msgRec.status.kind}`);
   }
   const node = next.nodes[msgRec.to];
-  if (!node) throw new Error(`deliverMessage: unknown recipient '${msgRec.to}'`);
+  if (!node) throw new Error(`unknown recipient '${msgRec.to}'`);
 
-  const eventId = nextId('e');
+  const evId = eventId(stepIdx);
   const stateBefore = structuredClone(node.state);
-  const sentMessageIds = runHandler(next, node, eventId, (ctx) =>
+  const { sentMessageIds, logs } = runHandler(next, node, stepIdx, (ctx) =>
     node.type.handleMessage(node.state, msgRec.from, msgRec.msg, ctx),
   );
   const stateAfter = structuredClone(node.state);
 
-  msgRec.status = { kind: 'delivered', receiveEventId: eventId };
+  msgRec.status = { kind: 'delivered', receiveEventId: evId };
 
   next.events.push({
-    id: eventId,
+    id: evId,
     kind: 'receive',
     node: msgRec.to,
-    messageId,
+    messageId: msgId,
     sentMessageIds,
+    logs,
     stateBefore,
     stateAfter,
   });
   return next;
 }
 
-export function dropMessage<Msg>(
+function applyDrop<Msg>(
   sim: Simulation<Msg>,
-  messageId: MessageId,
+  sendStepIdx: number,
+  outIdx: number,
 ): Simulation<Msg> {
   const next = cloneSim(sim);
-  const msgRec = next.messages[messageId];
-  if (!msgRec) throw new Error(`dropMessage: unknown message '${messageId}'`);
+  const msgId = messageId(sendStepIdx, outIdx);
+  const msgRec = next.messages[msgId];
+  if (!msgRec) throw new Error(`unknown message ${msgId}`);
   if (msgRec.status.kind !== 'pending') {
-    throw new Error(`dropMessage: message is ${msgRec.status.kind}`);
+    throw new Error(`message ${msgId} is ${msgRec.status.kind}`);
   }
   msgRec.status = { kind: 'dropped' };
   return next;
+}
+
+export interface TraceResult<Msg> {
+  sim: Simulation<Msg>;
+  replayedSteps: number;
+  error: string | null;
+}
+
+export function traceFromSchedule<Msg>(
+  createInitial: () => Simulation<Msg>,
+  schedule: Schedule,
+): TraceResult<Msg> {
+  let sim = createInitial();
+  for (let i = 0; i < schedule.length; i++) {
+    const step = schedule[i];
+    try {
+      sim = applyStep(sim, i, step);
+    } catch (e) {
+      return {
+        sim,
+        replayedSteps: i,
+        error: `step ${i} (${step.kind}): ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+  }
+  return { sim, replayedSteps: schedule.length, error: null };
+}
+
+function applyStep<Msg>(
+  sim: Simulation<Msg>,
+  stepIdx: number,
+  step: Step,
+): Simulation<Msg> {
+  switch (step.kind) {
+    case 'action':
+      return applyAction(sim, stepIdx, step.addr, step.actionName);
+    case 'deliver':
+      return applyDeliver(sim, stepIdx, step.sendStepIdx, step.outIdx);
+    case 'drop':
+      return applyDrop(sim, step.sendStepIdx, step.outIdx);
+  }
 }
 
 function cloneSim<Msg>(sim: Simulation<Msg>): Simulation<Msg> {
   const nodes: Record<NodeAddr, NodeInstance<Msg>> = {};
   for (const addr of sim.nodeOrder) {
     const n = sim.nodes[addr];
-    nodes[addr] = { addr: n.addr, type: n.type, state: structuredClone(n.state) };
+    nodes[addr] = {
+      addr: n.addr,
+      type: n.type,
+      state: structuredClone(n.state),
+    };
   }
   const messages: Record<MessageId, MessageRecord<Msg>> = {};
   for (const [id, m] of Object.entries(sim.messages)) {

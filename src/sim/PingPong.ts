@@ -1,9 +1,7 @@
 import { createSimulation, node, type Simulation } from './engine';
 import type { NodeType } from './types';
 
-export type PingMsg =
-  | { tag: 'ping'; n: number }
-  | { tag: 'pong'; n: number };
+export type PingMsg = { tag: 'ping'; n: number } | { tag: 'pong'; n: number };
 
 interface PingState {
   peers: string[];
@@ -13,8 +11,8 @@ interface PingState {
 
 const pingNode: NodeType<PingState, PingMsg> = {
   name: 'ping',
-  initialState: (self, all) => ({
-    peers: all.filter((a) => a !== self),
+  initialState: () => ({
+    peers: [],
     sent: 0,
     received: 0,
   }),
@@ -40,9 +38,9 @@ const renderPingMsg = (m: PingMsg): string => `${m.tag}(${m.n})`;
 export function createPingPongSim(): Simulation<PingMsg> {
   return createSimulation<PingMsg>({
     nodes: [
-      node('A', pingNode),
-      node('B', pingNode),
-      node('C', pingNode),
+      node('A', pingNode, { peers: ['B', 'C'] }),
+      node('B', pingNode, { peers: ['A', 'C'] }),
+      node('C', pingNode, { peers: ['A', 'B'] }),
     ],
     renderMessage: renderPingMsg,
   });
