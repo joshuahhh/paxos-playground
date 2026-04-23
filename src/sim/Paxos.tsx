@@ -88,45 +88,29 @@ const proposerNode: NodeType<ProposerState, PaxosMsg> = {
         majority(state.acceptors.length)
       ) {
         ctx.log("That's a majority!");
-        const proposal: Proposal = {
+        const myProposal: Proposal = {
           proposalNumber: state.phase1State.proposalNumber,
           value: 'value' + state.phase1State.proposalNumber,
         };
-        const definedProposals = state.phase1State.proposalsReceived.filter(
-          (p) => isDefined(p.proposal),
-        ) as { acceptor: NodeAddr; proposal: Proposal }[];
-        if (definedProposals.length === 0) {
-          ctx.log(`All null, introducing ${proposal.value}`);
+        const definedProposalsReceived = state.phase1State.proposalsReceived
+          .map((p) => p.proposal)
+          .filter(isDefined);
+        if (definedProposalsReceived.length === 0) {
+          ctx.log(`All null, introducing ${myProposal.value}`);
         } else {
-          proposal.value = _.maxBy(
-            definedProposals,
-            (p) => p.proposal.proposalNumber,
-          )!.proposal.value;
-          ctx.log(`Need to switch proposal to ${proposal.value}`);
+          myProposal.value = _.maxBy(
+            definedProposalsReceived,
+            (p) => p.proposalNumber,
+          )!.value;
+          ctx.log(`Need to switch proposal to ${myProposal.value}`);
         }
         for (const acceptor of state.acceptors) {
-          ctx.sendMessage(acceptor, { tag: '2a', proposal });
+          ctx.sendMessage(acceptor, { tag: '2a', proposal: myProposal });
         }
         state.phase1State = undefined;
       }
     }
   },
-  // renderState: (s) => (
-  //   <>
-  //     {s.phase1State && (
-  //       <div>
-  //         <p>Proposals Received:</p>
-  //         <ul>
-  //           {s.phase1State.proposalsReceived.map((p, i) => (
-  //             <li key={i}>
-  //               {p.acceptor}: {renderProposal(p.proposal)}
-  //             </li>
-  //           ))}
-  //         </ul>
-  //       </div>
-  //     )}
-  //   </>
-  // ),
 };
 
 // # Acceptor
