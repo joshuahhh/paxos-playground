@@ -203,7 +203,7 @@ const learnerNode: NodeType<LearnerState, PaxosMsg> = {
     numAcceptors: 0,
     proposalsWithCounts: [],
   }),
-  handleMessage: (state, from, msg, ctx) => {
+  handleMessage: (state, _from, msg, ctx) => {
     if (msg.tag === '2b') {
       let proposalWithCount = state.proposalsWithCounts.find((p) =>
         _.isEqual(p.proposal, msg.proposal),
