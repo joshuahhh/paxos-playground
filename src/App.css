@@ -1,0 +1,116 @@
+.app {
+  min-height: 100vh;
+  color: #e8e8e8;
+  background: #1a1a1a;
+  font-family: system-ui, sans-serif;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid #333;
+}
+
+.app-header h1 {
+  font-size: 18px;
+  margin: 0;
+}
+
+.app-header button {
+  background: #333;
+  color: #e8e8e8;
+  border: 1px solid #555;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.grid-scroll {
+  overflow: auto;
+  padding: 20px;
+}
+
+.col-header {
+  text-align: center;
+  font-weight: 600;
+  padding: 8px 0;
+  border-bottom: 1px solid #444;
+  background: #222;
+}
+
+.event-cell {
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  box-shadow: 0 1px 0 #000;
+  overflow: hidden;
+}
+
+.event-action {
+  background: #2a3a4d;
+  border: 1px solid #4a7aa0;
+}
+
+.event-receive {
+  background: #2d3a2a;
+  border: 1px solid #5a8a4a;
+}
+
+.event-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.event-state {
+  opacity: 0.8;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.action-btn {
+  background: #2a3a4d;
+  color: #e8e8e8;
+  border: 1px solid #4a7aa0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.action-btn:hover {
+  background: #3a4a5d;
+}
+
+.deliver-btn,
+.drop-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.deliver-btn {
+  background: #2a8a3a;
+}
+
+.deliver-btn:hover {
+  background: #3aaa4a;
+}
+
+.drop-btn {
+  background: #aa3a3a;
+}
+
+.drop-btn:hover {
+  background: #cc4a4a;
+}

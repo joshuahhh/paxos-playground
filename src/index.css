@@ -1,0 +1,17 @@
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  background: #1a1a1a;
+  color: #e8e8e8;
+}
+
+h1, h2 {
+  font-weight: 500;
+  margin: 0;
+}
