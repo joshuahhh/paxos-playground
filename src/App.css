@@ -1,7 +1,7 @@
 .app {
   height: 100vh;
-  display: grid;
-  grid-template-rows: auto auto 1fr;
+  display: flex;
+  flex-direction: column;
   color: #e8e8e8;
   background: #1a1a1a;
   font-family: system-ui, sans-serif;
@@ -35,7 +35,7 @@
   left: auto;
   margin-left: auto;
   margin-right: 4px;
-  margin-top: 16px;
+  margin-top: auto;
   width: fit-content;
   background: #222;
   border: 1px solid #444;
@@ -125,6 +125,8 @@
 }
 
 .grid-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: 20px;
   display: flex;
