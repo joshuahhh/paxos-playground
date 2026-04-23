@@ -104,7 +104,7 @@ const proposerNode: NodeType<ProposerState, PaxosMsg> = {
           )!.proposal.value;
           ctx.log(`Need to switch proposal to ${proposal.value}`);
         }
-        for (const { acceptor } of state.phase1State.proposalsReceived) {
+        for (const acceptor of state.acceptors) {
           ctx.sendMessage(acceptor, { tag: '2a', proposal });
         }
         state.phase1State = undefined;
