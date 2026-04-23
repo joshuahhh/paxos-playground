@@ -47,8 +47,7 @@ export type SimEvent =
 
 export type MessageStatus =
   | { kind: 'pending' }
-  | { kind: 'delivered'; receiveEventId: EventId }
-  | { kind: 'dropped' };
+  | { kind: 'delivered'; receiveEventId: EventId };
 
 export interface MessageRecord<Msg> {
   id: MessageId;

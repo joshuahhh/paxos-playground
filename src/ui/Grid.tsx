@@ -15,7 +15,12 @@ const HEADER_HEIGHT = 40;
 const CELL_PAD_X = 16;
 const CELL_PAD_Y = 14;
 
-export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
+export function Grid<Msg>({
+  sim,
+  onAction,
+  onDeliver,
+  onDrop,
+}: Props<Msg>) {
   const labelFor = (msg: Msg): string => sim.renderMessage(msg);
 
   const nodes = sim.nodeOrder;
@@ -142,7 +147,7 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
           color="#2a6"
         />,
       );
-    } else if (m.status.kind === 'dropped') {
+    } else if (sim.hiddenMessages[id]) {
       const endX = colCenterX(m.to);
       const targetRow = sendRow + 1;
       const endY =
@@ -158,6 +163,27 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
           color="#666"
           dashed
         />,
+      );
+      pendingButtons.push(
+        <div
+          key={`undrop-${id}`}
+          className="undrop-zone"
+          style={{
+            position: 'absolute',
+            left: endX - 16,
+            top: endY - 16,
+            width: 32,
+            height: 32,
+          }}
+        >
+          <button
+            className="deliver-btn"
+            title="Deliver"
+            onClick={() => onDeliver(m.sentAtStepIdx, m.outIdx)}
+          >
+            ✓
+          </button>
+        </div>,
       );
     } else {
       const endX = colCenterX(m.to);

@@ -14,9 +14,13 @@ function renderProposal(p: Proposal | undefined) {
   return p ? `⟨${p.proposalNumber}, ${p.value}⟩` : 'null';
 }
 
-type PaxosMsg =
+export type PaxosMsg =
   | { tag: '1a'; proposalNumber: number }
-  | { tag: '1b'; highestProposalAccepted: Proposal | undefined }
+  | {
+      tag: '1b';
+      proposalNumber: number;
+      highestProposalAccepted: Proposal | undefined;
+    }
   | { tag: '2a'; proposal: Proposal }
   | { tag: '2b'; proposal: Proposal };
 
@@ -62,7 +66,15 @@ const proposerNode: NodeType<ProposerState, PaxosMsg> = {
   },
   handleMessage: (state, from, msg, ctx) => {
     if (msg.tag === '1b') {
-      if (!state.phase1State) return;
+      if (!state.phase1State) {
+        ctx.log(`I'm not in phase 1`);
+        return;
+      }
+      if (msg.proposalNumber !== state.phase1State.proposalNumber) {
+        ctx.log(`Doesn't match my proposal number`);
+        return;
+      }
+
       state.phase1State.proposalsReceived.push({
         acceptor: from,
         proposal: msg.highestProposalAccepted,
@@ -146,6 +158,7 @@ const acceptorNode: NodeType<AcceptorState, PaxosMsg> = {
       state.highestProposalNumberSeen = msg.proposalNumber;
       ctx.sendMessage(from, {
         tag: '1b',
+        proposalNumber: msg.proposalNumber,
         highestProposalAccepted: state.highestProposalAccepted,
       });
     } else if (msg.tag === '2a') {
@@ -220,7 +233,7 @@ const renderMessage = (m: PaxosMsg): string => {
   if (m.tag === '1a') {
     return `${m.tag}(${m.proposalNumber})`;
   } else if (m.tag === '1b') {
-    return `${m.tag}(${renderProposal(m.highestProposalAccepted)})`;
+    return `${m.tag}(${m.proposalNumber}, ${renderProposal(m.highestProposalAccepted)})`;
   } else if (m.tag === '2a') {
     return `${m.tag}(${renderProposal(m.proposal)})`;
   } else if (m.tag === '2b') {

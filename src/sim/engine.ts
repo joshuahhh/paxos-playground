@@ -30,6 +30,7 @@ export interface Simulation<Msg> {
   nodeOrder: NodeAddr[];
   events: SimEvent[];
   messages: Record<MessageId, MessageRecord<Msg>>;
+  hiddenMessages: Record<MessageId, true>;
   renderMessage: (msg: Msg) => string;
 }
 
@@ -49,6 +50,7 @@ export function createSimulation<Msg>(args: {
     nodeOrder: addrs,
     events: [],
     messages: {},
+    hiddenMessages: {},
     renderMessage: args.renderMessage ?? ((m) => JSON.stringify(m)),
   };
 }
@@ -168,12 +170,8 @@ function applyDrop<Msg>(
 ): Simulation<Msg> {
   const next = cloneSim(sim);
   const msgId = messageId(sendStepIdx, outIdx);
-  const msgRec = next.messages[msgId];
-  if (!msgRec) throw new Error(`unknown message ${msgId}`);
-  if (msgRec.status.kind !== 'pending') {
-    throw new Error(`message ${msgId} is ${msgRec.status.kind}`);
-  }
-  msgRec.status = { kind: 'dropped' };
+  if (!next.messages[msgId]) throw new Error(`unknown message ${msgId}`);
+  next.hiddenMessages[msgId] = true;
   return next;
 }
 
@@ -237,6 +235,7 @@ function cloneSim<Msg>(sim: Simulation<Msg>): Simulation<Msg> {
     nodeOrder: [...sim.nodeOrder],
     events: [...sim.events],
     messages,
+    hiddenMessages: { ...sim.hiddenMessages },
     renderMessage: sim.renderMessage,
   };
 }

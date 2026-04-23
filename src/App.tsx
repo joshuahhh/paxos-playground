@@ -4,16 +4,29 @@ import { traceFromSchedule, type Simulation } from './sim/engine';
 import { createPaxosSim } from './sim/Paxos';
 import type { Schedule, Step } from './sim/types';
 import { Grid } from './ui/Grid';
+import { PaxosWidget } from './ui/PaxosWidget';
+import { WidgetPanel, type Widget } from './ui/WidgetPanel';
 
 const createSim = createPaxosSim;
 type Msg = ReturnType<typeof createSim> extends Simulation<infer M> ? M : never;
 
+// Set to a component to show a widget in the bottom-right corner, or `null`.
+const widget: Widget<Msg> | null = PaxosWidget;
+const widgetTitle = 'voting table';
+
 const STORAGE_KEY = 'paxos-playground:v1';
+const SETTINGS_KEY = 'paxos-playground:settings:v1';
 
 interface Persisted {
   schedule: Schedule;
   cursor: number;
 }
+
+interface Settings {
+  widgetOpen: boolean;
+}
+
+const DEFAULT_SETTINGS: Settings = { widgetOpen: true };
 
 function loadPersisted(): Persisted {
   try {
@@ -33,7 +46,24 @@ function loadPersisted(): Persisted {
   return { schedule: [], cursor: 0 };
 }
 
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) {
+      return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    }
+  } catch {
+    /* fall through */
+  }
+  return DEFAULT_SETTINGS;
+}
+
 function App() {
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  useEffect(() => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }, [settings]);
+
   const [{ schedule, cursor }, setState] = useState<Persisted>(loadPersisted);
   const setSchedule = (s: Schedule | ((prev: Schedule) => Schedule)) =>
     setState((p) => ({
@@ -123,6 +153,17 @@ function App() {
             pushStep({ kind: 'drop', sendStepIdx, outIdx })
           }
         />
+        {widget && (
+          <WidgetPanel
+            sim={sim}
+            widget={widget}
+            title={widgetTitle}
+            open={settings.widgetOpen}
+            onOpenChange={(widgetOpen) =>
+              setSettings((s) => ({ ...s, widgetOpen }))
+            }
+          />
+        )}
       </div>
     </div>
   );
