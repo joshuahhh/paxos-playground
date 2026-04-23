@@ -30,12 +30,9 @@
 }
 
 .widget-panel {
-  position: sticky;
-  bottom: 4px;
-  left: auto;
-  margin-left: auto;
-  margin-right: 4px;
-  margin-top: auto;
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
   width: fit-content;
   background: #222;
   border: 1px solid #444;
@@ -129,6 +126,7 @@
   min-height: 0;
   overflow: auto;
   padding: 20px;
+  padding-bottom: calc(var(--widget-height, 0px) + 40px);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
