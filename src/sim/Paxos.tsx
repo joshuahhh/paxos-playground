@@ -179,9 +179,7 @@ const acceptorNode: NodeType<AcceptorState, PaxosMsg> = {
   },
   renderState: (s) => (
     <>
-      HP#: {s.highestProposalNumberSeen}
-      <br />
-      HA:{' '}
+      HP#: {s.highestProposalNumberSeen}, HA:{' '}
       {s.highestProposalAccepted
         ? renderProposal(s.highestProposalAccepted)
         : 'null'}
