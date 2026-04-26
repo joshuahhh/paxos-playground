@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   findSender,
+  findTimerSetter,
   getActivationNode,
   messageStatus,
+  timerStatus,
   type Simulation,
 } from '../sim/engine';
-import type { MessageId, NodeAddr } from '../sim/types';
+import type { MessageId, NodeAddr, TimerId } from '../sim/types';
 import { assertNever } from '../utils';
 
 interface Props<Msg> {
@@ -13,6 +15,7 @@ interface Props<Msg> {
   onAction: (addr: NodeAddr, actionName: string) => void;
   onDeliver: (messageId: MessageId) => void;
   onDrop: (messageId: MessageId) => void;
+  onTimerExpire: (timerId: TimerId) => void;
 }
 
 const COLUMN_WIDTH = 220;
@@ -21,7 +24,13 @@ const HEADER_HEIGHT = 40;
 const CELL_PAD_X = 16;
 const CELL_PAD_Y = 14;
 
-export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
+export function Grid<Msg>({
+  sim,
+  onAction,
+  onDeliver,
+  onDrop,
+  onTimerExpire,
+}: Props<Msg>) {
   const labelFor = (msg: Msg): string => sim.renderMessage(msg);
 
   const nodes = sim.nodeOrder;
@@ -66,6 +75,18 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
     const row = Math.max(lastRowInCol[m.to] + 1, sendRow + 1);
     pendingTargetRow[id] = row;
     lastRowInCol[m.to] = row;
+  }
+
+  const pendingTimerIds = Object.keys(sim.timers).filter(
+    (id) => timerStatus(sim, id).kind === 'pending',
+  );
+  const pendingTimerRow: Record<TimerId, number> = {};
+  for (const id of pendingTimerIds) {
+    const t = sim.timers[id];
+    const setRow = rowOf[findTimerSetter(sim, id)] ?? -1;
+    const row = Math.max(lastRowInCol[t.node] + 1, setRow + 1);
+    pendingTimerRow[id] = row;
+    lastRowInCol[t.node] = row;
   }
 
   const totalRows = Math.max(
@@ -122,11 +143,12 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
   };
 
   const arrows: React.ReactNode[] = [];
+  const bgArrows: React.ReactNode[] = [];
   const pendingButtons: React.ReactNode[] = [];
 
   for (const id of Object.keys(sim.messages)) {
     const m = sim.messages[id];
-    const msgLabel = labelFor(m.msg);
+    const msgLabel = labelFor(m.msg as Msg);
     const status = messageStatus(sim, id);
 
     const senderIdx = findSender(sim, id);
@@ -228,6 +250,68 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
     } else assertNever(status);
   }
 
+  for (const id of Object.keys(sim.timers)) {
+    const t = sim.timers[id];
+    const status = timerStatus(sim, id);
+    const setterIdx = findTimerSetter(sim, id);
+    const setRow = rowOf[setterIdx];
+    if (setRow === undefined) continue;
+    const colX = colCenterX(t.node);
+    // Offset the self-loop slightly to the right so it's visible alongside cells.
+    const startX = colX + 30;
+    const startY = cellBottomY(setRow, setterIdx);
+    const endX = startX;
+    const renderTimer = sim.nodes[t.node].type.renderTimer;
+    const timerLabel = `⏰ ${renderTimer ? renderTimer(t.timer) : JSON.stringify(t.timer)}`;
+
+    if (status.kind === 'fired') {
+      const firedRow = rowOf[status.firedActivationIdx];
+      if (firedRow === undefined) continue;
+      const endY = rowTopY(firedRow);
+      bgArrows.push(
+        <ArrowLine
+          key={`timer-${id}`}
+          x1={startX}
+          y1={startY}
+          x2={endX}
+          y2={endY}
+          label={timerLabel}
+          color="#cc8"
+        />,
+      );
+    } else {
+      const endY = rowTopY(pendingTimerRow[id]);
+      bgArrows.push(
+        <ArrowLine
+          key={`timer-${id}`}
+          x1={startX}
+          y1={startY}
+          x2={endX}
+          y2={endY}
+          label={timerLabel}
+          color="#cc8"
+          dashed
+        />,
+      );
+      pendingButtons.push(
+        <button
+          key={`fire-${id}`}
+          className="deliver-btn"
+          title="Expire timer"
+          style={{
+            position: 'absolute',
+            left: endX - 11,
+            top: endY - 11,
+            background: '#aa8',
+          }}
+          onClick={() => onTimerExpire(id)}
+        >
+          ⏰
+        </button>,
+      );
+    }
+  }
+
   return (
     <div
       className="sim-grid"
@@ -263,6 +347,19 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
         </div>
       ))}
 
+      <svg
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: gridWidth,
+          height: gridHeight,
+          pointerEvents: 'none',
+        }}
+      >
+        {bgArrows}
+      </svg>
+
       {sim.activations.map((act, idx) => {
         const node = getActivationNode(sim, act);
         const col = columnIndex[node];
@@ -291,7 +388,13 @@ export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
             <div className="event-title">
               {act.trigger.kind === 'action'
                 ? `▶ ${act.trigger.actionName}`
-                : `▶ ${labelFor(sim.messages[act.trigger.messageId].msg)}`}
+                : act.trigger.kind === 'receive'
+                  ? `▶ ${labelFor(sim.messages[act.trigger.messageId].msg as Msg)}`
+                  : (() => {
+                      const tRec = sim.timers[act.trigger.timerId];
+                      const r = sim.nodes[tRec.node].type.renderTimer;
+                      return `⏰ ${r ? r(tRec.timer) : JSON.stringify(tRec.timer)}`;
+                    })()}
             </div>
             {logs.length > 0 && (
               <div className="event-logs">

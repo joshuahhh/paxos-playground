@@ -181,6 +181,11 @@
   border: 1px solid #5a8a4a;
 }
 
+.event-timer {
+  background: #3a3525;
+  border: 1px solid #8a7a3a;
+}
+
 .event-title {
   font-weight: 600;
   margin-bottom: 2px;
@@ -193,6 +198,11 @@
   opacity: 0.8;
   font-family: ui-monospace, monospace;
   font-size: 11px;
+}
+
+.event-state ul {
+  margin: 0;
+  padding-left: 16px;
 }
 
 .event-logs {

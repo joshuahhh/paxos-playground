@@ -8,11 +8,13 @@ import type {
   MessageId,
   MessageRecord,
   NodeAddr,
+  NodeCtx,
   NodeInstance,
   NodeType,
   Schedule,
-  SendCtx,
   Step,
+  TimerId,
+  TimerRecord,
 } from './types';
 
 export type Widget<Msg> = ComponentType<{ sim: Simulation<Msg> }>;
@@ -23,9 +25,9 @@ export interface NodeDef<Msg> {
   initialState?: object;
 }
 
-export function node<State, Msg>(
+export function node<State, Msg, Tmr>(
   addr: NodeAddr,
-  type: NodeType<State, Msg>,
+  type: NodeType<State, Msg, Tmr>,
   initialState?: Partial<State>,
 ): NodeDef<Msg> {
   return { addr, type: type as AnyNodeType<Msg>, initialState };
@@ -36,6 +38,7 @@ export interface Simulation<Msg> {
   nodeOrder: NodeAddr[];
   activations: Activation[];
   messages: Record<MessageId, MessageRecord<Msg>>;
+  timers: Record<TimerId, TimerRecord>;
   hiddenMessages: Record<MessageId, true>;
   renderMessage: (msg: Msg) => string;
   widget?: Widget<Msg>;
@@ -60,6 +63,7 @@ export function createSimulation<Msg>(args: {
     nodeOrder: addrs,
     activations: [],
     messages: {},
+    timers: {},
     hiddenMessages: {},
     renderMessage: args.renderMessage ?? ((m) => JSON.stringify(m)),
     widget: args.widget,
@@ -69,6 +73,9 @@ export function createSimulation<Msg>(args: {
 
 const messageId = (stepIdx: number, outIdx: number): MessageId =>
   `m_${stepIdx}_${outIdx}`;
+
+const timerId = (stepIdx: number, outIdx: number): MessageId =>
+  `t_${stepIdx}_${outIdx}`;
 
 export type MessageStatus =
   | { kind: 'pending' }
@@ -89,15 +96,15 @@ export function messageStatus<Msg>(
   return { kind: 'pending' };
 }
 
-function runHandler<Msg>(
+function runHandler<Msg, Tmr>(
   sim: Simulation<Msg>,
   node: NodeInstance<Msg>,
   stepIdx: number,
-  fn: (ctx: SendCtx<Msg>) => void,
+  fn: (ctx: NodeCtx<Msg, Tmr>) => void,
 ): Effect[] {
   const effects: Effect[] = [];
   let outIdx = 0;
-  const ctx: SendCtx<Msg> = {
+  const ctx: NodeCtx<Msg, Tmr> = {
     self: node.addr,
     sendMessage: (to, msg) => {
       if (!sim.nodes[to]) {
@@ -111,6 +118,11 @@ function runHandler<Msg>(
         msg,
       };
       effects.push({ kind: 'send', messageId: id });
+    },
+    setTimer: (tmr) => {
+      const id = timerId(stepIdx, outIdx++);
+      sim.timers[id] = { id, node: node.addr, timer: tmr };
+      effects.push({ kind: 'timer', timerId: id });
     },
     log: (message) => {
       effects.push({ kind: 'log', message });
@@ -161,7 +173,7 @@ function applyReceive<Msg>(
 
   const stateBefore = structuredClone(node.state);
   const effects = runHandler(sim, node, stepIdx, (ctx) =>
-    node.type.handleMessage(node.state, msgRec.from, msgRec.msg, ctx),
+    node.type.handleMessage(node.state, msgRec.from, msgRec.msg as Msg, ctx),
   );
   const stateAfter = structuredClone(node.state);
 
@@ -171,6 +183,66 @@ function applyReceive<Msg>(
     stateBefore,
     stateAfter,
   });
+}
+
+function applyTimerExpire<Msg>(
+  sim: Simulation<Msg>,
+  stepIdx: number,
+  tId: TimerId,
+): void {
+  const tRec = sim.timers[tId];
+  if (!tRec) throw new Error(`unknown timer ${tId}`);
+  const status = timerStatus(sim, tId);
+  if (status.kind !== 'pending') {
+    throw new Error(`timer ${tId} is ${status.kind}`);
+  }
+  const node = sim.nodes[tRec.node];
+  if (!node) throw new Error(`unknown node '${tRec.node}'`);
+  if (!node.type.onTimer) {
+    throw new Error(`node '${tRec.node}' has no onTimer handler`);
+  }
+  const stateBefore = structuredClone(node.state);
+  const effects = runHandler(sim, node, stepIdx, (ctx) =>
+    node.type.onTimer!(node.state, tRec.timer, ctx),
+  );
+  const stateAfter = structuredClone(node.state);
+
+  sim.activations.push({
+    trigger: { kind: 'timer', timerId: tId },
+    effects,
+    stateBefore,
+    stateAfter,
+  });
+}
+
+export type TimerStatus =
+  | { kind: 'pending' }
+  | { kind: 'fired'; firedActivationIdx: ActivationIdx };
+
+export function timerStatus<Msg>(
+  sim: Simulation<Msg>,
+  id: TimerId,
+): TimerStatus {
+  for (let i = 0; i < sim.activations.length; i++) {
+    const a = sim.activations[i];
+    if (a.trigger.kind === 'timer' && a.trigger.timerId === id) {
+      return { kind: 'fired', firedActivationIdx: i };
+    }
+  }
+  return { kind: 'pending' };
+}
+
+export function findTimerSetter<Msg>(
+  sim: Simulation<Msg>,
+  tId: TimerId,
+): ActivationIdx {
+  for (let i = 0; i < sim.activations.length; i++) {
+    const effects = sim.activations[i].effects;
+    for (const e of effects) {
+      if (e.kind === 'timer' && e.timerId === tId) return i;
+    }
+  }
+  throw new Error(`no setter for timer ${tId}`);
 }
 
 export function findSender<Msg>(
@@ -190,8 +262,14 @@ export function getActivationNode<Msg>(
   sim: Simulation<Msg>,
   activation: Activation,
 ): NodeAddr {
-  if (activation.trigger.kind === 'action') return activation.trigger.node;
-  return sim.messages[activation.trigger.messageId].to;
+  switch (activation.trigger.kind) {
+    case 'action':
+      return activation.trigger.node;
+    case 'receive':
+      return sim.messages[activation.trigger.messageId].to;
+    case 'timer':
+      return sim.timers[activation.trigger.timerId].node;
+  }
 }
 
 function applyDrop<Msg>(sim: Simulation<Msg>, msgId: MessageId): void {
@@ -230,6 +308,9 @@ function applyStep<Msg>(
       return;
     case 'receive':
       applyReceive(sim, stepIdx, step.messageId);
+      return;
+    case 'timer':
+      applyTimerExpire(sim, stepIdx, step.timerId);
       return;
     case 'drop':
       applyDrop(sim, step.messageId);

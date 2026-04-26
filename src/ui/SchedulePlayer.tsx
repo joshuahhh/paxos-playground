@@ -47,6 +47,7 @@ export function SchedulePlayer<Msg>({
           }
           onDeliver={(messageId) => pushStep({ kind: 'receive', messageId })}
           onDrop={(messageId) => pushStep({ kind: 'drop', messageId })}
+          onTimerExpire={(timerId) => pushStep({ kind: 'timer', timerId })}
         />
         {sim.widget && <WidgetPanel sim={sim} />}
       </div>
