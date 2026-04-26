@@ -1,12 +1,18 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { Simulation } from '../sim/engine';
+import {
+  findSender,
+  getActivationNode,
+  messageStatus,
+  type Simulation,
+} from '../sim/engine';
 import type { MessageId, NodeAddr } from '../sim/types';
+import { assertNever } from '../utils';
 
 interface Props<Msg> {
   sim: Simulation<Msg>;
   onAction: (addr: NodeAddr, actionName: string) => void;
-  onDeliver: (sendStepIdx: number, outIdx: number) => void;
-  onDrop: (sendStepIdx: number, outIdx: number) => void;
+  onDeliver: (messageId: MessageId) => void;
+  onDrop: (messageId: MessageId) => void;
 }
 
 const COLUMN_WIDTH = 220;
@@ -15,12 +21,7 @@ const HEADER_HEIGHT = 40;
 const CELL_PAD_X = 16;
 const CELL_PAD_Y = 14;
 
-export function Grid<Msg>({
-  sim,
-  onAction,
-  onDeliver,
-  onDrop,
-}: Props<Msg>) {
+export function Grid<Msg>({ sim, onAction, onDeliver, onDrop }: Props<Msg>) {
   const labelFor = (msg: Msg): string => sim.renderMessage(msg);
 
   const nodes = sim.nodeOrder;
@@ -34,35 +35,34 @@ export function Grid<Msg>({
   const lastRowInCol: Record<NodeAddr, number> = {};
   for (const a of nodes) lastRowInCol[a] = -1;
 
-  const rowOf: Record<string, number> = {};
-  const rowEvents: Record<number, string[]> = {};
+  const rowOf: Record<number, number> = {};
+  const rowEvents: Record<number, number[]> = {};
   const rowHasCol: Record<number, Record<NodeAddr, boolean>> = {};
   let bottomRow = -1;
 
-  for (const ev of sim.events) {
+  sim.activations.forEach((act, idx) => {
+    const node = getActivationNode(sim, act);
     let bump = bottomRow < 0;
-    if (!bump && rowHasCol[bottomRow]?.[ev.node]) bump = true;
-    if (!bump && ev.kind === 'receive') {
-      const sendId = sim.messages[ev.messageId].sentAtEventId;
-      if (rowOf[sendId] === bottomRow) bump = true;
+    if (!bump && rowHasCol[bottomRow]?.[node]) bump = true;
+    if (!bump && act.trigger.kind === 'receive') {
+      const senderIdx = findSender(sim, act.trigger.messageId);
+      if (rowOf[senderIdx] === bottomRow) bump = true;
     }
     if (bump) bottomRow += 1;
-    rowOf[ev.id] = bottomRow;
+    rowOf[idx] = bottomRow;
     rowHasCol[bottomRow] = rowHasCol[bottomRow] ?? {};
-    rowHasCol[bottomRow][ev.node] = true;
-    (rowEvents[bottomRow] = rowEvents[bottomRow] ?? []).push(ev.id);
-    lastRowInCol[ev.node] = bottomRow;
-  }
+    rowHasCol[bottomRow][node] = true;
+    (rowEvents[bottomRow] = rowEvents[bottomRow] ?? []).push(idx);
+    lastRowInCol[node] = bottomRow;
+  });
 
-  const pendingIds = Object.keys(sim.messages)
-    .filter((id) => sim.messages[id].status.kind === 'pending')
-    .sort(
-      (a, b) => Number(a.split('_')[1] ?? 0) - Number(b.split('_')[1] ?? 0),
-    );
+  const pendingIds = Object.keys(sim.messages).filter(
+    (id) => messageStatus(sim, id).kind === 'pending',
+  );
   const pendingTargetRow: Record<MessageId, number> = {};
   for (const id of pendingIds) {
     const m = sim.messages[id];
-    const sendRow = rowOf[m.sentAtEventId] ?? -1;
+    const sendRow = rowOf[findSender(sim, id)] ?? -1;
     const row = Math.max(lastRowInCol[m.to] + 1, sendRow + 1);
     pendingTargetRow[id] = row;
     lastRowInCol[m.to] = row;
@@ -74,17 +74,20 @@ export function Grid<Msg>({
   );
 
   // Measure event cell heights so rows can grow to fit content.
-  const cellRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const [heights, setHeights] = useState<Record<string, number>>({});
+  const cellRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [heights, setHeights] = useState<Record<number, number>>({});
 
   useLayoutEffect(() => {
-    const measured: Record<string, number> = {};
-    cellRefs.current.forEach((el, id) => {
-      measured[id] = el.getBoundingClientRect().height;
+    const measured: Record<number, number> = {};
+    cellRefs.current.forEach((el, idx) => {
+      measured[idx] = el.getBoundingClientRect().height;
     });
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHeights((prev) => {
-      const keys = new Set([...Object.keys(prev), ...Object.keys(measured)]);
+      const keys = new Set([
+        ...Object.keys(prev).map(Number),
+        ...Object.keys(measured).map(Number),
+      ]);
       for (const k of keys) if (prev[k] !== measured[k]) return measured;
       return prev;
     });
@@ -111,10 +114,9 @@ export function Grid<Msg>({
   const colCenterX = (addr: NodeAddr) =>
     columnIndex[addr] * COLUMN_WIDTH + COLUMN_WIDTH / 2;
   const rowTopY = (row: number) => rowYs[row] + CELL_PAD_Y;
-  const rowBottomY = (row: number) =>
-    rowYs[row] + rowHeights[row] - CELL_PAD_Y;
-  const cellBottomY = (row: number, eventId: string) => {
-    const h = heights[eventId];
+  const rowBottomY = (row: number) => rowYs[row] + rowHeights[row] - CELL_PAD_Y;
+  const cellBottomY = (row: number, activationIdx: number) => {
+    const h = heights[activationIdx];
     if (h === undefined) return rowBottomY(row);
     return rowYs[row] + CELL_PAD_Y + h;
   };
@@ -125,14 +127,16 @@ export function Grid<Msg>({
   for (const id of Object.keys(sim.messages)) {
     const m = sim.messages[id];
     const msgLabel = labelFor(m.msg);
+    const status = messageStatus(sim, id);
 
-    const sendRow = rowOf[m.sentAtEventId];
+    const senderIdx = findSender(sim, id);
+    const sendRow = rowOf[senderIdx];
     if (sendRow === undefined) continue;
     const startX = colCenterX(m.from);
-    const startY = cellBottomY(sendRow, m.sentAtEventId);
+    const startY = cellBottomY(sendRow, senderIdx);
 
-    if (m.status.kind === 'delivered') {
-      const recvRow = rowOf[m.status.receiveEventId];
+    if (status.kind === 'delivered') {
+      const recvRow = rowOf[status.receiveActivationIdx];
       if (recvRow === undefined) continue;
       const endX = colCenterX(m.to);
       const endY = rowTopY(recvRow);
@@ -147,11 +151,10 @@ export function Grid<Msg>({
           color="#2a6"
         />,
       );
-    } else if (sim.hiddenMessages[id]) {
+    } else if (status.kind === 'dropped') {
       const endX = colCenterX(m.to);
       const targetRow = sendRow + 1;
-      const endY =
-        targetRow < rowYs.length ? rowTopY(targetRow) : startY + 40;
+      const endY = targetRow < rowYs.length ? rowTopY(targetRow) : startY + 40;
       arrows.push(
         <ArrowLine
           key={id}
@@ -179,13 +182,13 @@ export function Grid<Msg>({
           <button
             className="deliver-btn"
             title="Deliver"
-            onClick={() => onDeliver(m.sentAtStepIdx, m.outIdx)}
+            onClick={() => onDeliver(id)}
           >
             ✓
           </button>
         </div>,
       );
-    } else {
+    } else if (status.kind === 'pending') {
       const endX = colCenterX(m.to);
       const endY = rowTopY(pendingTargetRow[id]);
       arrows.push(
@@ -213,20 +216,16 @@ export function Grid<Msg>({
           <button
             className="deliver-btn"
             title="Deliver"
-            onClick={() => onDeliver(m.sentAtStepIdx, m.outIdx)}
+            onClick={() => onDeliver(id)}
           >
             ✓
           </button>
-          <button
-            className="drop-btn"
-            title="Drop"
-            onClick={() => onDrop(m.sentAtStepIdx, m.outIdx)}
-          >
+          <button className="drop-btn" title="Drop" onClick={() => onDrop(id)}>
             ✕
           </button>
         </div>,
       );
-    }
+    } else assertNever(status);
   }
 
   return (
@@ -264,20 +263,24 @@ export function Grid<Msg>({
         </div>
       ))}
 
-      {sim.events.map((ev) => {
-        const col = columnIndex[ev.node];
+      {sim.activations.map((act, idx) => {
+        const node = getActivationNode(sim, act);
+        const col = columnIndex[node];
         const left = col * COLUMN_WIDTH + CELL_PAD_X;
-        const top = rowTopY(rowOf[ev.id]);
-        const render = sim.nodes[ev.node].type.renderState;
-        const stateContent = render ? render(ev.stateAfter as never) : null;
+        const top = rowTopY(rowOf[idx]);
+        const render = sim.nodes[node].type.renderState;
+        const stateContent = render ? render(act.stateAfter as never) : null;
+        const logs = act.effects.flatMap((e) =>
+          e.kind === 'log' ? [e.message] : [],
+        );
         return (
           <div
-            key={ev.id}
+            key={idx}
             ref={(el) => {
-              if (el) cellRefs.current.set(ev.id, el);
-              else cellRefs.current.delete(ev.id);
+              if (el) cellRefs.current.set(idx, el);
+              else cellRefs.current.delete(idx);
             }}
-            className={`event-cell event-${ev.kind}`}
+            className={`event-cell event-${act.trigger.kind}`}
             style={{
               position: 'absolute',
               left,
@@ -286,13 +289,13 @@ export function Grid<Msg>({
             }}
           >
             <div className="event-title">
-              {ev.kind === 'action'
-                ? `▶ ${ev.actionName}`
-                : `▶ ${labelFor(sim.messages[ev.messageId].msg)}`}
+              {act.trigger.kind === 'action'
+                ? `▶ ${act.trigger.actionName}`
+                : `▶ ${labelFor(sim.messages[act.trigger.messageId].msg)}`}
             </div>
-            {ev.logs.length > 0 && (
+            {logs.length > 0 && (
               <div className="event-logs">
-                {ev.logs.map((line, i) => (
+                {logs.map((line, i) => (
                   <div key={i}>{line}</div>
                 ))}
               </div>

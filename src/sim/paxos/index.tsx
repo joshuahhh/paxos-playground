@@ -224,9 +224,7 @@ const renderMessage = (m: PaxosMsg): string => {
     return `${m.tag}(${renderProposal(m.proposal)})`;
   } else if (m.tag === '2b') {
     return `${m.tag}(${renderProposal(m.proposal)})`;
-  } else {
-    assertNever(m);
-  }
+  } else assertNever(m);
 };
 
 export function createPaxosSim(): Simulation<PaxosMsg> {

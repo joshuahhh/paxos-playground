@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export type NodeAddr = string;
-export type EventId = string;
+export type ActivationIdx = number;
 export type MessageId = string;
 
 export interface SendCtx<Msg> {
@@ -23,47 +23,29 @@ export interface NodeType<State, Msg> {
   renderState?: (state: State) => ReactNode;
 }
 
-export type SimEvent =
-  | {
-      id: EventId;
-      kind: 'action';
-      node: NodeAddr;
-      actionName: string;
-      sentMessageIds: MessageId[];
-      logs: string[];
-      stateBefore: unknown;
-      stateAfter: unknown;
-    }
-  | {
-      id: EventId;
-      kind: 'receive';
-      node: NodeAddr;
-      messageId: MessageId;
-      sentMessageIds: MessageId[];
-      logs: string[];
-      stateBefore: unknown;
-      stateAfter: unknown;
-    };
+export type Trigger =
+  | { kind: 'action'; node: NodeAddr; actionName: string }
+  | { kind: 'receive'; messageId: MessageId };
 
-export type MessageStatus =
-  | { kind: 'pending' }
-  | { kind: 'delivered'; receiveEventId: EventId };
+export type Effect =
+  | { kind: 'log'; message: string }
+  | { kind: 'send'; messageId: MessageId };
+
+export interface Activation {
+  trigger: Trigger;
+  effects: Effect[];
+  stateBefore: unknown;
+  stateAfter: unknown;
+}
 
 export interface MessageRecord<Msg> {
   id: MessageId;
   from: NodeAddr;
   to: NodeAddr;
   msg: Msg;
-  sentAtStepIdx: number;
-  outIdx: number;
-  sentAtEventId: EventId;
-  status: MessageStatus;
 }
 
-export type Step =
-  | { kind: 'action'; addr: NodeAddr; actionName: string }
-  | { kind: 'deliver'; sendStepIdx: number; outIdx: number }
-  | { kind: 'drop'; sendStepIdx: number; outIdx: number };
+export type Step = Trigger | { kind: 'drop'; messageId: MessageId };
 
 export type Schedule = Step[];
 

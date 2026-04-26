@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { traceFromSchedule, type Simulation } from '../sim/engine';
+import { runSchedule, type Simulation } from '../sim/engine';
 import type { Schedule, Step } from '../sim/types';
 import { Grid } from './Grid';
 import { WidgetPanel } from './WidgetPanel';
@@ -19,11 +19,10 @@ export function SchedulePlayer<Msg>({
   cursor,
   setCursor,
 }: Props<Msg>) {
-  const trace = useMemo(
-    () => traceFromSchedule<Msg>(createSim, schedule.slice(0, cursor)),
+  const { sim, error, replayedSteps } = useMemo(
+    () => runSchedule<Msg>(createSim, schedule.slice(0, cursor)),
     [createSim, schedule, cursor],
   );
-  const sim = trace.sim;
 
   const pushStep = useCallback(
     (step: Step) => {
@@ -35,24 +34,19 @@ export function SchedulePlayer<Msg>({
 
   return (
     <>
-      {trace.error && (
+      {error && (
         <div className="trace-error">
-          Replay halted after {trace.replayedSteps}/{schedule.length} steps:{' '}
-          {trace.error}
+          Replay halted after {replayedSteps}/{schedule.length} steps: {error}
         </div>
       )}
       <div className="grid-scroll">
         <Grid
           sim={sim}
-          onAction={(addr, actionName) =>
-            pushStep({ kind: 'action', addr, actionName })
+          onAction={(node, actionName) =>
+            pushStep({ kind: 'action', node, actionName })
           }
-          onDeliver={(sendStepIdx, outIdx) =>
-            pushStep({ kind: 'deliver', sendStepIdx, outIdx })
-          }
-          onDrop={(sendStepIdx, outIdx) =>
-            pushStep({ kind: 'drop', sendStepIdx, outIdx })
-          }
+          onDeliver={(messageId) => pushStep({ kind: 'receive', messageId })}
+          onDrop={(messageId) => pushStep({ kind: 'drop', messageId })}
         />
         {sim.widget && <WidgetPanel sim={sim} />}
       </div>
