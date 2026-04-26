@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import type {
   AnyNodeType,
   MessageId,
@@ -10,6 +11,8 @@ import type {
   SimEvent,
   Step,
 } from './types';
+
+export type Widget<Msg> = ComponentType<{ sim: Simulation<Msg> }>;
 
 export interface NodeDef<Msg> {
   addr: NodeAddr;
@@ -32,11 +35,15 @@ export interface Simulation<Msg> {
   messages: Record<MessageId, MessageRecord<Msg>>;
   hiddenMessages: Record<MessageId, true>;
   renderMessage: (msg: Msg) => string;
+  widget?: Widget<Msg>;
+  widgetTitle?: string;
 }
 
 export function createSimulation<Msg>(args: {
   nodes: Array<NodeDef<Msg>>;
   renderMessage?: (msg: Msg) => string;
+  widget?: Widget<Msg>;
+  widgetTitle?: string;
 }): Simulation<Msg> {
   const addrs = args.nodes.map((d) => d.addr);
   const nodes: Record<NodeAddr, NodeInstance<Msg>> = {};
@@ -52,6 +59,8 @@ export function createSimulation<Msg>(args: {
     messages: {},
     hiddenMessages: {},
     renderMessage: args.renderMessage ?? ((m) => JSON.stringify(m)),
+    widget: args.widget,
+    widgetTitle: args.widgetTitle,
   };
 }
 
@@ -237,5 +246,7 @@ function cloneSim<Msg>(sim: Simulation<Msg>): Simulation<Msg> {
     messages,
     hiddenMessages: { ...sim.hiddenMessages },
     renderMessage: sim.renderMessage,
+    widget: sim.widget,
+    widgetTitle: sim.widgetTitle,
   };
 }

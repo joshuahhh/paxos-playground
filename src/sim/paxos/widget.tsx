@@ -1,5 +1,5 @@
-import type { PaxosMsg } from '../sim/Paxos';
-import type { Widget } from './WidgetPanel';
+import type { Widget } from '../engine';
+import type { PaxosMsg } from '.';
 
 interface AcceptorState {
   highestProposalNumberSeen: number | undefined;
@@ -21,8 +21,9 @@ export const PaxosWidget: Widget<PaxosMsg> = ({ sim }) => {
 
   const highestSeen: Record<string, number | undefined> = {};
   for (const a of acceptors) {
-    highestSeen[a] = (sim.nodes[a].state as AcceptorState)
-      .highestProposalNumberSeen;
+    highestSeen[a] = (
+      sim.nodes[a].state as AcceptorState
+    ).highestProposalNumberSeen;
   }
 
   const cellMark = (acceptor: string, n: number) => {

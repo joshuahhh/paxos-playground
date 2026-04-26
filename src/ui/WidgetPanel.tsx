@@ -1,21 +1,10 @@
-import { useEffect, useRef, type ComponentType } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Simulation } from '../sim/engine';
+import { usePersistedState } from '../util/usePersistedState';
 
-export type Widget<Msg> = ComponentType<{ sim: Simulation<Msg> }>;
+export function WidgetPanel<Msg>({ sim }: { sim: Simulation<Msg> }) {
+  const [open, setOpen] = usePersistedState<boolean>('widget-panel:open', true);
 
-export function WidgetPanel<Msg>({
-  sim,
-  widget: W,
-  title,
-  open,
-  onOpenChange,
-}: {
-  sim: Simulation<Msg>;
-  widget: Widget<Msg>;
-  title?: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -33,13 +22,16 @@ export function WidgetPanel<Msg>({
     };
   }, []);
 
+  if (!sim.widget) return null;
+  const W = sim.widget;
+
   return (
     <div ref={ref} className={`widget-panel ${open ? 'open' : 'closed'}`}>
       <div className="widget-header">
-        <span className="widget-title">{title ?? 'widget'}</span>
+        <span className="widget-title">{sim.widgetTitle ?? 'widget'}</span>
         <button
           className="widget-toggle"
-          onClick={() => onOpenChange(!open)}
+          onClick={() => setOpen((o) => !o)}
           title={open ? 'Minimize' : 'Maximize'}
         >
           {open ? '–' : '+'}

@@ -1,7 +1,8 @@
 import _ from 'lodash';
-import { assertNever, isDefined } from '../utils';
-import { createSimulation, node, type Simulation } from './engine';
-import type { NodeAddr, NodeType } from './types';
+import { assertNever, isDefined } from '../../utils';
+import { createSimulation, node, type Simulation } from '../engine';
+import type { NodeAddr, NodeType } from '../types';
+import { PaxosWidget } from './widget';
 
 // # Messages
 
@@ -154,6 +155,9 @@ const acceptorNode: NodeType<AcceptorState, PaxosMsg> = {
           `I promised not to accept anything below ${state.highestProposalNumberSeen}, that includes ${msg.proposal.proposalNumber}; ignoring!`,
         );
         return;
+        // ctx.log(
+        //   `I promised not to accept anything below ${state.highestProposalNumberSeen}, that includes ${msg.proposal.proposalNumber}... but I'll make an exception for youuuuu`,
+        // );
       }
       state.highestProposalAccepted = msg.proposal;
       for (const learner of state.learners) {
@@ -242,5 +246,7 @@ export function createPaxosSim(): Simulation<PaxosMsg> {
       node('L', learnerNode, { numAcceptors: 3 }),
     ],
     renderMessage,
+    widget: PaxosWidget,
+    widgetTitle: 'voting table',
   });
 }
