@@ -37,6 +37,7 @@ export abstract class Node<Msg, Tmr = unknown> {
     this._ctx!.log(message);
   }
 
+  init?(): void;
   abstract handleMessage(from: NodeAddr, msg: Msg): void;
 
   onTimer?(timer: Tmr): void;
@@ -55,6 +56,7 @@ export abstract class Node<Msg, Tmr = unknown> {
 export type AnyNode<Msg> = Node<Msg, any>;
 
 export type Trigger =
+  | { type: 'init'; node: NodeAddr }
   | { type: 'action'; node: NodeAddr; actionName: string }
   | { type: 'receive'; messageId: MessageId }
   | { type: 'timer'; timerId: TimerId };
@@ -84,6 +86,8 @@ export interface TimerRecord {
   timer: unknown;
 }
 
-export type Step = Trigger | { type: 'drop'; messageId: MessageId };
+export type Step =
+  | Exclude<Trigger, { type: 'init' }>
+  | { type: 'drop'; messageId: MessageId };
 
 export type Schedule = Step[];

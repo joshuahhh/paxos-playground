@@ -39,7 +39,7 @@ export function createSimulation<Msg>(args: {
   for (const n of args.nodes) {
     nodes[n.addr] = n;
   }
-  return {
+  const sim: Simulation<Msg> = {
     nodes,
     nodeOrder: args.nodes.map((n) => n.addr),
     activations: [],
@@ -50,6 +50,10 @@ export function createSimulation<Msg>(args: {
     widget: args.widget,
     widgetTitle: args.widgetTitle,
   };
+  for (const def of args.nodes) {
+    if (def.init) applyInit(sim, def.addr);
+  }
+  return sim;
 }
 
 const ACTION_NAME_RE = /^do[A-Z]/;
@@ -86,10 +90,24 @@ export function rehydrate<Msg>(
   return tmp;
 }
 
-const messageId = (stepIdx: number, outIdx: number): MessageId =>
+function applyInit<Msg>(sim: Simulation<Msg>, addr: NodeAddr): void {
+  const node = sim.nodes[addr];
+  if (!node.init) return;
+  const stateBefore = node.snapshot();
+  const effects = runHandler(sim, node, `init-${addr}`, () => node.init!());
+  const stateAfter = node.snapshot();
+  sim.activations.push({
+    trigger: { type: 'init', node: addr },
+    effects,
+    stateBefore,
+    stateAfter,
+  });
+}
+
+const messageId = (stepIdx: number | string, outIdx: number): MessageId =>
   `m_${stepIdx}_${outIdx}`;
 
-const timerId = (stepIdx: number, outIdx: number): MessageId =>
+const timerId = (stepIdx: number | string, outIdx: number): MessageId =>
   `t_${stepIdx}_${outIdx}`;
 
 export type MessageStatus =
@@ -114,7 +132,7 @@ export function messageStatus<Msg>(
 function runHandler<Msg>(
   sim: Simulation<Msg>,
   node: AnyNode<Msg>,
-  stepIdx: number,
+  stepIdx: number | string,
   fn: () => void,
 ): Effect[] {
   const effects: Effect[] = [];
@@ -284,6 +302,8 @@ export function getActivationNode<Msg>(
   activation: Activation,
 ): NodeAddr {
   switch (activation.trigger.type) {
+    case 'init':
+      return activation.trigger.node;
     case 'action':
       return activation.trigger.node;
     case 'receive':

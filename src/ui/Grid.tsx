@@ -397,15 +397,17 @@ export function Grid<Msg>({
             }}
           >
             <div className="event-title">
-              {act.trigger.type === 'action'
-                ? `▶ ${act.trigger.actionName}`
-                : act.trigger.type === 'receive'
-                  ? `▶ ${labelFor(sim.messages[act.trigger.messageId].msg as Msg)}`
-                  : (() => {
-                      const tRec = sim.timers[act.trigger.timerId];
-                      const tNode = sim.nodes[tRec.node];
-                      return `⏰ ${tNode.renderTimer ? tNode.renderTimer(tRec.timer) : JSON.stringify(tRec.timer)}`;
-                    })()}
+              {act.trigger.type === 'init'
+                ? `▶ init`
+                : act.trigger.type === 'action'
+                  ? `▶ ${act.trigger.actionName}`
+                  : act.trigger.type === 'receive'
+                    ? `▶ ${labelFor(sim.messages[act.trigger.messageId].msg as Msg)}`
+                    : (() => {
+                        const tRec = sim.timers[act.trigger.timerId];
+                        const tNode = sim.nodes[tRec.node];
+                        return `⏰ ${tNode.renderTimer ? tNode.renderTimer(tRec.timer) : JSON.stringify(tRec.timer)}`;
+                      })()}
             </div>
             {logs.length > 0 && (
               <div className="event-logs">
