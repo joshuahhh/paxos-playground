@@ -169,7 +169,6 @@ export function Grid<Msg>({
           y1={startY}
           x2={endX}
           y2={endY}
-          label={msgLabel}
           color="#2a6"
         />,
       );
@@ -184,7 +183,6 @@ export function Grid<Msg>({
           y1={startY}
           x2={endX}
           y2={endY}
-          label={msgLabel}
           color="#666"
           dashed
         />,
@@ -195,12 +193,14 @@ export function Grid<Msg>({
           className="undrop-zone"
           style={{
             position: 'absolute',
-            left: endX - 16,
-            top: endY - 16,
-            width: 32,
-            height: 32,
+            left: endX + 8,
+            top: endY - 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
           }}
         >
+          <span style={{ fontSize: 11, color: '#999' }}>{msgLabel}</span>
           <button
             className="deliver-btn"
             title="Deliver"
@@ -220,7 +220,6 @@ export function Grid<Msg>({
           y1={startY}
           x2={endX}
           y2={endY}
-          label={msgLabel}
           color="#c84"
         />,
       );
@@ -232,9 +231,11 @@ export function Grid<Msg>({
             left: endX + 8,
             top: endY - 12,
             display: 'flex',
+            alignItems: 'center',
             gap: 4,
           }}
         >
+          <span style={{ fontSize: 11, color: '#c84' }}>{msgLabel}</span>
           <button
             className="deliver-btn"
             title="Deliver"
@@ -275,7 +276,6 @@ export function Grid<Msg>({
           y1={startY}
           x2={endX}
           y2={endY}
-          label={timerLabel}
           color="#cc8"
         />,
       );
@@ -288,26 +288,32 @@ export function Grid<Msg>({
           y1={startY}
           x2={endX}
           y2={endY}
-          label={timerLabel}
           color="#cc8"
           dashed
         />,
       );
       pendingButtons.push(
-        <button
+        <div
           key={`fire-${id}`}
-          className="deliver-btn"
-          title="Expire timer"
           style={{
             position: 'absolute',
-            left: endX - 11,
-            top: endY - 11,
-            background: '#aa8',
+            left: endX + 8,
+            top: endY - 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
           }}
-          onClick={() => onTimerExpire(id)}
         >
-          ⏰
-        </button>,
+          <span style={{ fontSize: 11, color: '#cc8' }}>{timerLabel}</span>
+          <button
+            className="deliver-btn"
+            title="Expire timer"
+            style={{ background: '#aa8' }}
+            onClick={() => onTimerExpire(id)}
+          >
+            ⏰
+          </button>
+        </div>,
       );
     }
   }
@@ -483,7 +489,7 @@ function ArrowLine({
   y1: number;
   x2: number;
   y2: number;
-  label: string;
+  label?: string;
   color: string;
   dashed?: boolean;
 }) {
@@ -501,16 +507,18 @@ function ArrowLine({
         strokeDasharray={dashed ? '4 3' : undefined}
         markerEnd="url(#arrowhead)"
       />
-      <text
-        x={mx}
-        y={my - 4}
-        textAnchor="middle"
-        fontSize={11}
-        fill={color}
-        style={{ paintOrder: 'stroke', stroke: '#1a1a1a', strokeWidth: 3 }}
-      >
-        {label}
-      </text>
+      {label && (
+        <text
+          x={mx}
+          y={my - 4}
+          textAnchor="middle"
+          fontSize={11}
+          fill={color}
+          style={{ paintOrder: 'stroke', stroke: '#1a1a1a', strokeWidth: 3 }}
+        >
+          {label}
+        </text>
+      )}
     </g>
   );
 }
