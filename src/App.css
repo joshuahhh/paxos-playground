@@ -20,6 +20,29 @@
   margin: 0;
 }
 
+.sim-switcher {
+  position: relative;
+  display: inline-block;
+  cursor: pointer;
+  padding-left: 14px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'><path d='M0 0 L5 6 L10 0 Z' fill='%23888'/></svg>");
+  background-position: left center;
+  background-size: 8px 5px;
+  background-repeat: no-repeat;
+}
+
+.sim-switcher:hover .sim-switcher-label {
+  color: #fff;
+}
+
+.sim-switcher-select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
 .app-header button {
   background: #333;
   color: #e8e8e8;
