@@ -1,43 +1,13 @@
 import { assertNever } from '../../utils';
 import { createSimulation, type Simulation } from '../engine';
 import { Node, type NodeAddr } from '../types';
-
-// # Types
-
-// To keep things simple: every command will just append a string to
-// a log and return the log. That's the "free" state machine; lol.
-
-type AMOCommand = {
-  seqNum: number;
-  client: NodeAddr;
-  text: string;
-};
-
-type AMOResult = {
-  seqNum: number;
-  state: string[];
-};
-
-type AMOApp = {
-  state: string[];
-  latestResultByClient: { [client: NodeAddr]: AMOResult };
-};
-
-function executeAMOApp(app: AMOApp, command: AMOCommand): AMOResult {
-  const latestResult = app.latestResultByClient[command.client];
-  if (latestResult && latestResult.seqNum >= command.seqNum) {
-    return latestResult;
-  } else {
-    app.state.push(command.text);
-    const result: AMOResult = { seqNum: command.seqNum, state: app.state };
-    app.latestResultByClient[command.client] = result;
-    return result;
-  }
-}
-
-function renderAMOAppState(state: string[]): string {
-  return `[${state.join(', ')}]`;
-}
+import {
+  executeAMOApp,
+  renderAMOAppState,
+  type AMOApp,
+  type AMOCommand,
+  type AMOResult,
+} from './amo';
 
 // # Messages
 
