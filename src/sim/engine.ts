@@ -144,12 +144,16 @@ function runHandler<Msg>(
         throw new Error(`sendMessage: unknown recipient '${to}'`);
       }
       const id = messageId(stepIdx, outIdx++);
-      sim.messages[id] = { id, from: node.addr, to, msg };
+      sim.messages[id] = { id, from: node.addr, to, msg: structuredClone(msg) };
       effects.push({ type: 'send', messageId: id });
     },
     setTimer: (tmr) => {
       const id = timerId(stepIdx, outIdx++);
-      sim.timers[id] = { id, node: node.addr, timer: tmr };
+      sim.timers[id] = {
+        id,
+        node: node.addr,
+        timer: structuredClone(tmr),
+      };
       effects.push({ type: 'timer', timerId: id });
     },
     log: (message) => {
@@ -212,7 +216,7 @@ function applyReceive<Msg>(
 
   const stateBefore = node.snapshot();
   const effects = runHandler(sim, node, stepIdx, () =>
-    node.handleMessage(msgRec.from, msgRec.msg as Msg),
+    node.handleMessage(msgRec.from, structuredClone(msgRec.msg)),
   );
   const stateAfter = node.snapshot();
 
@@ -242,7 +246,7 @@ function applyTimerExpire<Msg>(
   }
   const stateBefore = node.snapshot();
   const effects = runHandler(sim, node, stepIdx, () =>
-    node.onTimer!(tRec.timer),
+    node.onTimer!(structuredClone(tRec.timer)),
   );
   const stateAfter = node.snapshot();
 
