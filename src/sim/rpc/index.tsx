@@ -1,6 +1,6 @@
 import { assertNever } from '../../utils';
-import { createSimulation, node, type Simulation } from '../engine';
-import type { NodeAddr, NodeType } from '../types';
+import { createSimulation, type Simulation } from '../engine';
+import { Node, type NodeAddr } from '../types';
 
 // # Types
 
@@ -47,133 +47,123 @@ export type PBMsg =
 
 // # Client
 
-type ClientState = {
-  server: NodeAddr;
-  status:
-    | { tag: 'idle'; nextSeqNum: number }
-    | { tag: 'pending'; command: AMOCommand };
-};
-
 type ClientTimer = {
   tag: 'retryRequest';
   seqNum: number;
 };
 
-const clientNode: NodeType<ClientState, PBMsg, ClientTimer> = {
-  name: 'client',
-  initialState: () => ({
-    server: null as unknown as NodeAddr,
-    status: {
-      tag: 'idle',
-      nextSeqNum: 0,
-    },
-  }),
-  autonomousActions: {
-    makeRequest: (state, ctx) => {
-      if (!state.server) {
-        ctx.log(`No server to send request to`);
-        return;
-      }
-      if (state.status.tag === 'pending') {
-        ctx.log(`Request already outstanding; I can't make another`);
-        return;
-      }
+class Client extends Node<PBMsg, ClientTimer> {
+  status:
+    | { tag: 'idle'; nextSeqNum: number }
+    | { tag: 'pending'; command: AMOCommand } = { tag: 'idle', nextSeqNum: 0 };
 
-      const command = {
-        client: ctx.self,
-        seqNum: state.status.nextSeqNum,
-        text: `${ctx.self}-${state.status.nextSeqNum}`,
-      };
-      state.status = { tag: 'pending', command };
-      ctx.sendMessage(state.server, { tag: 'request', command });
-      ctx.setTimer({ tag: 'retryRequest', seqNum: command.seqNum });
-    },
-  },
-  handleMessage: (state, _from, msg, ctx) => {
+  constructor(
+    addr: NodeAddr,
+    readonly server: NodeAddr,
+  ) {
+    super(addr);
+  }
+
+  doMakeRequest() {
+    if (!this.server) {
+      this.log(`No server to send request to`);
+      return;
+    }
+    if (this.status.tag === 'pending') {
+      this.log(`Request already outstanding; I can't make another`);
+      return;
+    }
+
+    const command = {
+      client: this.self,
+      seqNum: this.status.nextSeqNum,
+      text: `${this.self}-${this.status.nextSeqNum}`,
+    };
+    this.status = { tag: 'pending', command };
+    this.sendMessage(this.server, { tag: 'request', command });
+    this.setTimer({ tag: 'retryRequest', seqNum: command.seqNum });
+  }
+
+  handleMessage(_from: NodeAddr, msg: PBMsg) {
     if (msg.tag === 'response') {
-      if (state.status.tag === 'idle') {
-        ctx.log('Ignore: No command pending');
-      } else if (state.status.tag === 'pending') {
-        if (state.status.command.seqNum === msg.result.seqNum) {
-          ctx.log('Result: ' + msg.result.state.join(', '));
-          state.status = { tag: 'idle', nextSeqNum: msg.result.seqNum + 1 };
+      if (this.status.tag === 'idle') {
+        this.log('Ignore: No command pending');
+      } else if (this.status.tag === 'pending') {
+        if (this.status.command.seqNum === msg.result.seqNum) {
+          this.log('Result: ' + msg.result.state.join(', '));
+          this.status = { tag: 'idle', nextSeqNum: msg.result.seqNum + 1 };
         } else {
-          ctx.log('Ignore: Wrong sequence number');
+          this.log('Ignore: Wrong sequence number');
         }
       }
     } else {
-      ctx.log('Ignore: Unexpected message');
+      this.log('Ignore: Unexpected message');
     }
-  },
-  onTimer: (state, timer, ctx) => {
+  }
+
+  onTimer(timer: ClientTimer) {
     if (timer.tag === 'retryRequest') {
-      if (state.status.tag !== 'pending') {
-        ctx.log('Ignore: No command pending');
-      } else if (state.status.command.seqNum !== timer.seqNum) {
-        ctx.log('Ignore: Wrong sequence number');
+      if (this.status.tag !== 'pending') {
+        this.log('Ignore: No command pending');
+      } else if (this.status.command.seqNum !== timer.seqNum) {
+        this.log('Ignore: Wrong sequence number');
       } else {
-        ctx.log('Retrying request');
-        ctx.sendMessage(state.server, {
+        this.log('Retrying request');
+        this.sendMessage(this.server, {
           tag: 'request',
-          command: state.status.command,
+          command: this.status.command,
         });
-        ctx.setTimer({
+        this.setTimer({
           tag: 'retryRequest',
-          seqNum: state.status.command.seqNum,
+          seqNum: this.status.command.seqNum,
         });
       }
     }
-  },
-  renderTimer: (timer) => {
+  }
+
+  renderTimer(timer: ClientTimer): string {
     if (timer.tag === 'retryRequest') {
       return `retryRequest(${timer.seqNum})`;
     } else assertNever(timer.tag);
-  },
-};
+  }
+}
 
 // # Server
 
-type ServerState = {
-  app: AMOApp;
-};
+class Server extends Node<PBMsg> {
+  app: AMOApp = { state: [], latestResultByClient: {} };
 
-const serverNode: NodeType<ServerState, PBMsg> = {
-  name: 'acceptor',
-  initialState: () => ({
-    app: {
-      state: [],
-      latestResultByClient: {},
-    },
-  }),
-  handleMessage: (state, from, msg, ctx) => {
+  handleMessage(from: NodeAddr, msg: PBMsg) {
     if (msg.tag === 'request') {
-      const result = executeAMOApp(state.app, msg.command);
-      ctx.sendMessage(from, { tag: 'response', result });
+      const result = executeAMOApp(this.app, msg.command);
+      this.sendMessage(from, { tag: 'response', result });
     } else {
-      ctx.log('Ignore: Unexpected message');
+      this.log('Ignore: Unexpected message');
     }
-  },
-  renderState: (s) => (
-    <>
-      State: [{s.app.state.join(', ')}]
-      <br />
-      Latest results:
-      <ul>
-        {Object.entries(s.app.latestResultByClient).map(([client, result]) => (
-          <li key={client}>
-            {client}: {renderAMOAppState(result.state)}
-          </li>
-        ))}
-        {Object.keys(s.app.latestResultByClient).length === 0 && (
-          <li>[nothing yet]</li>
-        )}
-      </ul>
-      {/* HA#: {s.highestProposalAccepted?.proposalNumber ?? -1}
-      <br />
-      : {s.highestProposalAccepted?.value ?? 'null'} */}
-    </>
-  ),
-};
+  }
+
+  renderState() {
+    return (
+      <>
+        State: [{this.app.state.join(', ')}]
+        <br />
+        Latest results:
+        <ul>
+          {Object.entries(this.app.latestResultByClient).map(
+            ([client, result]) => (
+              <li key={client}>
+                {client}: {renderAMOAppState(result.state)}
+              </li>
+            ),
+          )}
+          {Object.keys(this.app.latestResultByClient).length === 0 && (
+            <li>[nothing yet]</li>
+          )}
+        </ul>
+      </>
+    );
+  }
+}
 
 // # Sim
 
@@ -189,11 +179,7 @@ const renderMessage = (m: PBMsg): string => {
 
 export function createRPCSim(): Simulation<PBMsg> {
   return createSimulation<PBMsg>({
-    nodes: [
-      node('C1', clientNode, { server: 'S' }),
-      node('S', serverNode),
-      node('C2', clientNode, { server: 'S' }),
-    ],
+    nodes: [new Client('C1', 'S'), new Server('S'), new Client('C2', 'S')],
     renderMessage,
   });
 }

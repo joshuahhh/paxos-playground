@@ -3,7 +3,9 @@ import {
   findSender,
   findTimerSetter,
   getActivationNode,
+  getAutonomousActions,
   messageStatus,
+  rehydrate,
   timerStatus,
   type Simulation,
 } from '../sim/engine';
@@ -262,8 +264,8 @@ export function Grid<Msg>({
     const startX = colX + 30;
     const startY = cellBottomY(setRow, setterIdx);
     const endX = startX;
-    const renderTimer = sim.nodes[t.node].type.renderTimer;
-    const timerLabel = `⏰ ${renderTimer ? renderTimer(t.timer) : JSON.stringify(t.timer)}`;
+    const tNode = sim.nodes[t.node];
+    const timerLabel = `⏰ ${tNode.renderTimer ? tNode.renderTimer(t.timer) : JSON.stringify(t.timer)}`;
 
     if (status.kind === 'fired') {
       const firedRow = rowOf[status.firedActivationIdx];
@@ -371,8 +373,11 @@ export function Grid<Msg>({
         const col = columnIndex[node];
         const left = col * COLUMN_WIDTH + CELL_PAD_X;
         const top = rowTopY(rowOf[idx]);
-        const render = sim.nodes[node].type.renderState;
-        const stateContent = render ? render(act.stateAfter as never) : null;
+        const liveNode = sim.nodes[node];
+        const snapshotNode = liveNode.renderState
+          ? rehydrate(liveNode, act.stateAfter)
+          : null;
+        const stateContent = snapshotNode?.renderState!();
         const logs = act.effects.flatMap((e) =>
           e.kind === 'log' ? [e.message] : [],
         );
@@ -398,8 +403,8 @@ export function Grid<Msg>({
                   ? `▶ ${labelFor(sim.messages[act.trigger.messageId].msg as Msg)}`
                   : (() => {
                       const tRec = sim.timers[act.trigger.timerId];
-                      const r = sim.nodes[tRec.node].type.renderTimer;
-                      return `⏰ ${r ? r(tRec.timer) : JSON.stringify(tRec.timer)}`;
+                      const tNode = sim.nodes[tRec.node];
+                      return `⏰ ${tNode.renderTimer ? tNode.renderTimer(tRec.timer) : JSON.stringify(tRec.timer)}`;
                     })()}
             </div>
             {logs.length > 0 && (
@@ -445,7 +450,7 @@ export function Grid<Msg>({
 
       {nodes.map((addr, i) => {
         const node = sim.nodes[addr];
-        const actions = Object.keys(node.type.autonomousActions ?? {});
+        const actions = getAutonomousActions(node);
         const top = rowsBottom + 16;
         return (
           <div

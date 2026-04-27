@@ -1,13 +1,9 @@
 import type { Widget } from '../engine';
-import type { PaxosMsg } from '.';
-
-interface AcceptorState {
-  highestProposalNumberSeen: number | undefined;
-}
+import { Acceptor, type PaxosMsg } from '.';
 
 export const PaxosWidget: Widget<PaxosMsg> = ({ sim }) => {
   const acceptors = sim.nodeOrder.filter(
-    (a) => sim.nodes[a].type.name === 'acceptor',
+    (a) => sim.nodes[a] instanceof Acceptor,
   );
 
   const proposalNumbers = new Set<number>();
@@ -21,9 +17,7 @@ export const PaxosWidget: Widget<PaxosMsg> = ({ sim }) => {
 
   const highestSeen: Record<string, number | undefined> = {};
   for (const a of acceptors) {
-    highestSeen[a] = (
-      sim.nodes[a].state as AcceptorState
-    ).highestProposalNumberSeen;
+    highestSeen[a] = (sim.nodes[a] as Acceptor).highestProposalNumberSeen;
   }
 
   const cellMark = (acceptor: string, n: number) => {

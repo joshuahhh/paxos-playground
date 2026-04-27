@@ -12,23 +12,47 @@ export interface NodeCtx<Msg, Tmr> {
   log: (message: string) => void;
 }
 
-export interface NodeType<State, Msg, Tmr = unknown> {
-  name: string;
-  initialState: (addr: NodeAddr) => State;
-  autonomousActions?: Record<
-    string,
-    (state: State, ctx: NodeCtx<Msg, Tmr>) => void
-  >;
-  handleMessage: (
-    state: State,
-    from: NodeAddr,
-    msg: Msg,
-    ctx: NodeCtx<Msg, Tmr>,
-  ) => void;
-  onTimer?: (state: State, tmr: Tmr, ctx: NodeCtx<Msg, Tmr>) => void;
-  renderState?: (state: State) => ReactNode;
-  renderTimer?: (timer: Tmr) => string;
+export abstract class Node<Msg, Tmr = unknown> {
+  addr: NodeAddr;
+  /** @internal — set by the engine for the duration of a handler call */
+  _ctx?: NodeCtx<Msg, Tmr>;
+
+  constructor(addr: NodeAddr) {
+    this.addr = addr;
+  }
+
+  protected get self(): NodeAddr {
+    return this.addr;
+  }
+
+  protected sendMessage(to: NodeAddr, msg: Msg): void {
+    this._ctx!.sendMessage(to, msg);
+  }
+
+  protected setTimer(timer: Tmr): void {
+    this._ctx!.setTimer(timer);
+  }
+
+  protected log(message: string): void {
+    this._ctx!.log(message);
+  }
+
+  abstract handleMessage(from: NodeAddr, msg: Msg): void;
+
+  onTimer?(timer: Tmr): void;
+  renderState?(): ReactNode;
+  renderTimer?(timer: Tmr): string;
+
+  snapshot(): object {
+    const { addr, _ctx, ...data } = this;
+    void addr;
+    void _ctx;
+    return structuredClone(data);
+  }
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyNode<Msg> = Node<Msg, any>;
 
 export type Trigger =
   | { kind: 'action'; node: NodeAddr; actionName: string }
@@ -63,12 +87,3 @@ export interface TimerRecord {
 export type Step = Trigger | { kind: 'drop'; messageId: MessageId };
 
 export type Schedule = Step[];
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AnyNodeType<Msg> = NodeType<any, Msg, any>;
-
-export interface NodeInstance<Msg> {
-  addr: NodeAddr;
-  type: AnyNodeType<Msg>;
-  state: unknown;
-}

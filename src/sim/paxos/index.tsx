@@ -1,7 +1,7 @@
 import _ from 'lodash';
 import { assertNever, isDefined } from '../../utils';
-import { createSimulation, node, type Simulation } from '../engine';
-import type { NodeAddr, NodeType } from '../types';
+import { createSimulation, type Simulation } from '../engine';
+import { Node, type NodeAddr } from '../types';
 import { PaxosWidget } from './widget';
 
 // # Messages
@@ -25,193 +25,178 @@ export type PaxosMsg =
   | { tag: '2a'; proposal: Proposal }
   | { tag: '2b'; proposal: Proposal };
 
-// # Proposer
+function majority(n: number) {
+  return Math.floor(n / 2) + 1;
+}
 
-type ProposerState = {
-  acceptors: NodeAddr[];
-  proposalNumbers: number[];
-  phase1State: Phase1State | undefined;
-};
+// # Proposer
 
 type Phase1State = {
   proposalNumber: number;
   proposalsReceived: { acceptor: NodeAddr; proposal: Proposal | undefined }[];
 };
 
-function majority(n: number) {
-  return Math.floor(n / 2) + 1;
-}
+class Proposer extends Node<PaxosMsg> {
+  phase1State: Phase1State | undefined = undefined;
 
-const proposerNode: NodeType<ProposerState, PaxosMsg> = {
-  name: 'proposer',
-  initialState: () => ({
-    proposalNumbers: [],
-    acceptors: [],
-    phase1State: undefined,
-  }),
-  autonomousActions: {
-    makeProposal: (state, ctx) => {
-      const nextProposalNumber = state.proposalNumbers.shift()!;
-      state.phase1State = {
+  constructor(
+    addr: NodeAddr,
+    readonly acceptors: NodeAddr[],
+    readonly proposalNumbers: number[],
+  ) {
+    super(addr);
+  }
+
+  doMakeProposal() {
+    const nextProposalNumber = this.proposalNumbers.shift()!;
+    this.phase1State = {
+      proposalNumber: nextProposalNumber,
+      proposalsReceived: [],
+    };
+    for (const acceptor of this.acceptors) {
+      this.sendMessage(acceptor, {
+        tag: '1a',
         proposalNumber: nextProposalNumber,
-        proposalsReceived: [],
-      };
-      for (const acceptor of state.acceptors) {
-        ctx.sendMessage(acceptor, {
-          tag: '1a',
-          proposalNumber: nextProposalNumber,
-        });
-      }
-      ctx.log(`Sending proposal ${nextProposalNumber}`);
-    },
-  },
-  handleMessage: (state, from, msg, ctx) => {
-    if (msg.tag === '1b') {
-      if (!state.phase1State) {
-        ctx.log(`I'm not in phase 1`);
-        return;
-      }
-      if (msg.proposalNumber !== state.phase1State.proposalNumber) {
-        ctx.log(`Doesn't match my proposal number`);
-        return;
-      }
-
-      state.phase1State.proposalsReceived.push({
-        acceptor: from,
-        proposal: msg.highestProposalAccepted,
       });
-      ctx.log('Proposals received:');
-      state.phase1State.proposalsReceived.forEach((p) => {
-        ctx.log(`  ${p.acceptor}: ${renderProposal(p.proposal)}`);
-      });
-      if (
-        state.phase1State.proposalsReceived.length ===
-        majority(state.acceptors.length)
-      ) {
-        ctx.log("That's a majority!");
-        const myProposal: Proposal = {
-          proposalNumber: state.phase1State.proposalNumber,
-          value: 'value' + state.phase1State.proposalNumber,
-        };
-        const definedProposalsReceived = state.phase1State.proposalsReceived
-          .map((p) => p.proposal)
-          .filter(isDefined);
-        if (definedProposalsReceived.length === 0) {
-          ctx.log(`All null, introducing ${myProposal.value}`);
-        } else {
-          myProposal.value = _.maxBy(
-            definedProposalsReceived,
-            (p) => p.proposalNumber,
-          )!.value;
-          ctx.log(`Need to switch proposal to ${myProposal.value}`);
-        }
-        for (const acceptor of state.acceptors) {
-          ctx.sendMessage(acceptor, { tag: '2a', proposal: myProposal });
-        }
-        state.phase1State = undefined;
-      }
     }
-  },
-};
+    this.log(`Sending proposal ${nextProposalNumber}`);
+  }
+
+  handleMessage(from: NodeAddr, msg: PaxosMsg) {
+    if (msg.tag !== '1b') return;
+    if (!this.phase1State) {
+      this.log(`I'm not in phase 1`);
+      return;
+    }
+    if (msg.proposalNumber !== this.phase1State.proposalNumber) {
+      this.log(`Doesn't match my proposal number`);
+      return;
+    }
+
+    this.phase1State.proposalsReceived.push({
+      acceptor: from,
+      proposal: msg.highestProposalAccepted,
+    });
+    this.log('Proposals received:');
+    this.phase1State.proposalsReceived.forEach((p) => {
+      this.log(`  ${p.acceptor}: ${renderProposal(p.proposal)}`);
+    });
+    if (
+      this.phase1State.proposalsReceived.length ===
+      majority(this.acceptors.length)
+    ) {
+      this.log("That's a majority!");
+      const myProposal: Proposal = {
+        proposalNumber: this.phase1State.proposalNumber,
+        value: 'value' + this.phase1State.proposalNumber,
+      };
+      const definedProposalsReceived = this.phase1State.proposalsReceived
+        .map((p) => p.proposal)
+        .filter(isDefined);
+      if (definedProposalsReceived.length === 0) {
+        this.log(`All null, introducing ${myProposal.value}`);
+      } else {
+        myProposal.value = _.maxBy(
+          definedProposalsReceived,
+          (p) => p.proposalNumber,
+        )!.value;
+        this.log(`Need to switch proposal to ${myProposal.value}`);
+      }
+      for (const acceptor of this.acceptors) {
+        this.sendMessage(acceptor, { tag: '2a', proposal: myProposal });
+      }
+      this.phase1State = undefined;
+    }
+  }
+}
 
 // # Acceptor
 
-type AcceptorState = {
-  learners: NodeAddr[];
-  highestProposalNumberSeen: number | undefined;
-  highestProposalAccepted:
-    | { proposalNumber: number; value: string }
-    | undefined;
-};
+export class Acceptor extends Node<PaxosMsg> {
+  highestProposalNumberSeen: number | undefined = undefined;
+  highestProposalAccepted: Proposal | undefined = undefined;
 
-const acceptorNode: NodeType<AcceptorState, PaxosMsg> = {
-  name: 'acceptor',
-  initialState: () => ({
-    learners: [],
-    highestProposalNumberSeen: undefined,
-    highestProposalAccepted: undefined,
-  }),
-  handleMessage: (state, from, msg, ctx) => {
+  constructor(
+    addr: NodeAddr,
+    readonly learners: NodeAddr[],
+  ) {
+    super(addr);
+  }
+
+  handleMessage(from: NodeAddr, msg: PaxosMsg) {
     if (msg.tag === '1a') {
-      if (
-        msg.proposalNumber <= (state.highestProposalNumberSeen ?? -Infinity)
-      ) {
-        ctx.log("that's stale");
+      if (msg.proposalNumber <= (this.highestProposalNumberSeen ?? -Infinity)) {
+        this.log("that's stale");
         return;
       }
 
-      state.highestProposalNumberSeen = msg.proposalNumber;
-      ctx.sendMessage(from, {
+      this.highestProposalNumberSeen = msg.proposalNumber;
+      this.sendMessage(from, {
         tag: '1b',
         proposalNumber: msg.proposalNumber,
-        highestProposalAccepted: state.highestProposalAccepted,
+        highestProposalAccepted: this.highestProposalAccepted,
       });
     } else if (msg.tag === '2a') {
       if (
         msg.proposal.proposalNumber <
-        (state.highestProposalNumberSeen ?? -Infinity)
+        (this.highestProposalNumberSeen ?? -Infinity)
       ) {
-        ctx.log(
-          `I promised not to accept anything below ${state.highestProposalNumberSeen}, that includes ${msg.proposal.proposalNumber}; ignoring!`,
+        this.log(
+          `I promised not to accept anything below ${this.highestProposalNumberSeen}, that includes ${msg.proposal.proposalNumber}; ignoring!`,
         );
         return;
-        // ctx.log(
-        //   `I promised not to accept anything below ${state.highestProposalNumberSeen}, that includes ${msg.proposal.proposalNumber}... but I'll make an exception for youuuuu`,
-        // );
       }
-      state.highestProposalAccepted = msg.proposal;
-      for (const learner of state.learners) {
-        ctx.sendMessage(learner, { tag: '2b', proposal: msg.proposal });
+      this.highestProposalAccepted = msg.proposal;
+      for (const learner of this.learners) {
+        this.sendMessage(learner, { tag: '2b', proposal: msg.proposal });
       }
     }
-  },
-  renderState: (s) => (
-    <>
-      HP#: {s.highestProposalNumberSeen}, HA:{' '}
-      {s.highestProposalAccepted
-        ? renderProposal(s.highestProposalAccepted)
-        : 'null'}
-      {/* HA#: {s.highestProposalAccepted?.proposalNumber ?? -1}
-      <br />
-      HAV: {s.highestProposalAccepted?.value ?? 'null'} */}
-    </>
-  ),
-};
+  }
+
+  renderState() {
+    return (
+      <>
+        HP#: {this.highestProposalNumberSeen}, HA:{' '}
+        {this.highestProposalAccepted
+          ? renderProposal(this.highestProposalAccepted)
+          : 'null'}
+      </>
+    );
+  }
+}
 
 // # Learner
 
-type LearnerState = {
-  numAcceptors: number;
-  proposalsWithCounts: { proposal: Proposal; count: number }[];
-};
+class Learner extends Node<PaxosMsg> {
+  proposalsWithCounts: { proposal: Proposal; count: number }[] = [];
 
-const learnerNode: NodeType<LearnerState, PaxosMsg> = {
-  name: 'learner',
-  initialState: () => ({
-    numAcceptors: 0,
-    proposalsWithCounts: [],
-  }),
-  handleMessage: (state, _from, msg, ctx) => {
-    if (msg.tag === '2b') {
-      let proposalWithCount = state.proposalsWithCounts.find((p) =>
-        _.isEqual(p.proposal, msg.proposal),
-      );
-      if (proposalWithCount) {
-        proposalWithCount.count++;
-      } else {
-        proposalWithCount = { proposal: msg.proposal, count: 1 };
-        state.proposalsWithCounts.push(proposalWithCount);
-      }
-      ctx.log(
-        `Proposal ${renderProposal(msg.proposal)} has ` +
-          `${proposalWithCount.count} vote${proposalWithCount.count === 1 ? '' : 's'}`,
-      );
-      if (proposalWithCount.count === majority(state.numAcceptors)) {
-        ctx.log("That's a majority; it's chosen!");
-      }
+  constructor(
+    addr: NodeAddr,
+    readonly numAcceptors: number,
+  ) {
+    super(addr);
+  }
+
+  handleMessage(_from: NodeAddr, msg: PaxosMsg) {
+    if (msg.tag !== '2b') return;
+    let proposalWithCount = this.proposalsWithCounts.find((p) =>
+      _.isEqual(p.proposal, msg.proposal),
+    );
+    if (proposalWithCount) {
+      proposalWithCount.count++;
+    } else {
+      proposalWithCount = { proposal: msg.proposal, count: 1 };
+      this.proposalsWithCounts.push(proposalWithCount);
     }
-  },
-};
+    this.log(
+      `Proposal ${renderProposal(msg.proposal)} has ` +
+        `${proposalWithCount.count} vote${proposalWithCount.count === 1 ? '' : 's'}`,
+    );
+    if (proposalWithCount.count === majority(this.numAcceptors)) {
+      this.log("That's a majority; it's chosen!");
+    }
+  }
+}
 
 // # Sim
 
@@ -228,20 +213,16 @@ const renderMessage = (m: PaxosMsg): string => {
 };
 
 export function createPaxosSim(): Simulation<PaxosMsg> {
+  const acceptors = ['A1', 'A2', 'A3'];
+  const learners = ['L'];
   return createSimulation<PaxosMsg>({
     nodes: [
-      node('P1', proposerNode, {
-        acceptors: ['A1', 'A2', 'A3'],
-        proposalNumbers: [1, 3, 5],
-      }),
-      node('P2', proposerNode, {
-        acceptors: ['A1', 'A2', 'A3'],
-        proposalNumbers: [2, 4, 6],
-      }),
-      node('A1', acceptorNode, { learners: ['L'] }),
-      node('A2', acceptorNode, { learners: ['L'] }),
-      node('A3', acceptorNode, { learners: ['L'] }),
-      node('L', learnerNode, { numAcceptors: 3 }),
+      new Proposer('P1', acceptors, [1, 3, 5]),
+      new Proposer('P2', acceptors, [2, 4, 6]),
+      new Acceptor('A1', learners),
+      new Acceptor('A2', learners),
+      new Acceptor('A3', learners),
+      new Learner('L', 3),
     ],
     renderMessage,
     widget: PaxosWidget,

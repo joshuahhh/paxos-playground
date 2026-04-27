@@ -1,40 +1,24 @@
 import type { ComponentType } from 'react';
 import { assertNever } from '../utils';
-import type {
-  Activation,
-  ActivationIdx,
-  AnyNodeType,
-  Effect,
-  MessageId,
-  MessageRecord,
-  NodeAddr,
-  NodeCtx,
-  NodeInstance,
-  NodeType,
-  Schedule,
-  Step,
-  TimerId,
-  TimerRecord,
+import {
+  type Activation,
+  type ActivationIdx,
+  type AnyNode,
+  type Effect,
+  type MessageId,
+  type MessageRecord,
+  type NodeAddr,
+  type NodeCtx,
+  type Schedule,
+  type Step,
+  type TimerId,
+  type TimerRecord,
 } from './types';
 
 export type Widget<Msg> = ComponentType<{ sim: Simulation<Msg> }>;
 
-export interface NodeDef<Msg> {
-  addr: NodeAddr;
-  type: AnyNodeType<Msg>;
-  initialState?: object;
-}
-
-export function node<State, Msg, Tmr>(
-  addr: NodeAddr,
-  type: NodeType<State, Msg, Tmr>,
-  initialState?: Partial<State>,
-): NodeDef<Msg> {
-  return { addr, type: type as AnyNodeType<Msg>, initialState };
-}
-
 export interface Simulation<Msg> {
-  nodes: Record<NodeAddr, NodeInstance<Msg>>;
+  nodes: Record<NodeAddr, AnyNode<Msg>>;
   nodeOrder: NodeAddr[];
   activations: Activation[];
   messages: Record<MessageId, MessageRecord<Msg>>;
@@ -46,21 +30,18 @@ export interface Simulation<Msg> {
 }
 
 export function createSimulation<Msg>(args: {
-  nodes: Array<NodeDef<Msg>>;
+  nodes: Array<AnyNode<Msg>>;
   renderMessage?: (msg: Msg) => string;
   widget?: Widget<Msg>;
   widgetTitle?: string;
 }): Simulation<Msg> {
-  const addrs = args.nodes.map((d) => d.addr);
-  const nodes: Record<NodeAddr, NodeInstance<Msg>> = {};
-  for (const def of args.nodes) {
-    const state = def.type.initialState(def.addr);
-    if (def.initialState) Object.assign(state as object, def.initialState);
-    nodes[def.addr] = { addr: def.addr, type: def.type, state };
+  const nodes: Record<NodeAddr, AnyNode<Msg>> = {};
+  for (const n of args.nodes) {
+    nodes[n.addr] = n;
   }
   return {
     nodes,
-    nodeOrder: addrs,
+    nodeOrder: args.nodes.map((n) => n.addr),
     activations: [],
     messages: {},
     timers: {},
@@ -69,6 +50,40 @@ export function createSimulation<Msg>(args: {
     widget: args.widget,
     widgetTitle: args.widgetTitle,
   };
+}
+
+const ACTION_NAME_RE = /^do[A-Z]/;
+
+/** Enumerate the autonomous-action method names on a node by walking the
+ * prototype chain for own methods matching /^do[A-Z]/. */
+export function getAutonomousActions<Msg>(node: AnyNode<Msg>): string[] {
+  const names = new Set<string>();
+  let proto: object | null = Object.getPrototypeOf(node);
+  const objectProto = Object.prototype;
+  while (proto && proto !== objectProto) {
+    for (const k of Object.getOwnPropertyNames(proto)) {
+      if (
+        ACTION_NAME_RE.test(k) &&
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        typeof (proto as any)[k] === 'function'
+      ) {
+        names.add(k);
+      }
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return [...names];
+}
+
+/** Build a temporary instance with the same prototype as `node`, populated
+ * with the given snapshot data. Used to render historical state. */
+export function rehydrate<Msg>(
+  node: AnyNode<Msg>,
+  snapshot: unknown,
+): AnyNode<Msg> {
+  const tmp = Object.create(Object.getPrototypeOf(node)) as AnyNode<Msg>;
+  Object.assign(tmp, snapshot);
+  return tmp;
 }
 
 const messageId = (stepIdx: number, outIdx: number): MessageId =>
@@ -96,27 +111,22 @@ export function messageStatus<Msg>(
   return { kind: 'pending' };
 }
 
-function runHandler<Msg, Tmr>(
+function runHandler<Msg>(
   sim: Simulation<Msg>,
-  node: NodeInstance<Msg>,
+  node: AnyNode<Msg>,
   stepIdx: number,
-  fn: (ctx: NodeCtx<Msg, Tmr>) => void,
+  fn: () => void,
 ): Effect[] {
   const effects: Effect[] = [];
   let outIdx = 0;
-  const ctx: NodeCtx<Msg, Tmr> = {
+  const ctx: NodeCtx<Msg, unknown> = {
     self: node.addr,
     sendMessage: (to, msg) => {
       if (!sim.nodes[to]) {
         throw new Error(`sendMessage: unknown recipient '${to}'`);
       }
       const id = messageId(stepIdx, outIdx++);
-      sim.messages[id] = {
-        id,
-        from: node.addr,
-        to,
-        msg,
-      };
+      sim.messages[id] = { id, from: node.addr, to, msg };
       effects.push({ kind: 'send', messageId: id });
     },
     setTimer: (tmr) => {
@@ -128,7 +138,12 @@ function runHandler<Msg, Tmr>(
       effects.push({ kind: 'log', message });
     },
   };
-  fn(ctx);
+  node._ctx = ctx;
+  try {
+    fn();
+  } finally {
+    node._ctx = undefined;
+  }
   return effects;
 }
 
@@ -140,14 +155,18 @@ function applyAction<Msg>(
 ): void {
   const node = sim.nodes[addr];
   if (!node) throw new Error(`unknown node '${addr}'`);
-  const action = node.type.autonomousActions?.[actionName];
-  if (!action) throw new Error(`no action '${actionName}' on '${addr}'`);
+  if (!ACTION_NAME_RE.test(actionName)) {
+    throw new Error(`'${actionName}' is not a valid action name (must match /^do[A-Z]/)`);
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const action = (node as any)[actionName] as (() => void) | undefined;
+  if (typeof action !== 'function') {
+    throw new Error(`no action '${actionName}' on '${addr}'`);
+  }
 
-  const stateBefore = structuredClone(node.state);
-  const effects = runHandler(sim, node, stepIdx, (ctx) =>
-    action(node.state, ctx),
-  );
-  const stateAfter = structuredClone(node.state);
+  const stateBefore = node.snapshot();
+  const effects = runHandler(sim, node, stepIdx, () => action.call(node));
+  const stateAfter = node.snapshot();
 
   sim.activations.push({
     trigger: { kind: 'action', node: addr, actionName },
@@ -171,11 +190,11 @@ function applyReceive<Msg>(
   const node = sim.nodes[msgRec.to];
   if (!node) throw new Error(`unknown recipient '${msgRec.to}'`);
 
-  const stateBefore = structuredClone(node.state);
-  const effects = runHandler(sim, node, stepIdx, (ctx) =>
-    node.type.handleMessage(node.state, msgRec.from, msgRec.msg as Msg, ctx),
+  const stateBefore = node.snapshot();
+  const effects = runHandler(sim, node, stepIdx, () =>
+    node.handleMessage(msgRec.from, msgRec.msg as Msg),
   );
-  const stateAfter = structuredClone(node.state);
+  const stateAfter = node.snapshot();
 
   sim.activations.push({
     trigger: { kind: 'receive', messageId: msgId },
@@ -198,14 +217,12 @@ function applyTimerExpire<Msg>(
   }
   const node = sim.nodes[tRec.node];
   if (!node) throw new Error(`unknown node '${tRec.node}'`);
-  if (!node.type.onTimer) {
+  if (!node.onTimer) {
     throw new Error(`node '${tRec.node}' has no onTimer handler`);
   }
-  const stateBefore = structuredClone(node.state);
-  const effects = runHandler(sim, node, stepIdx, (ctx) =>
-    node.type.onTimer!(node.state, tRec.timer, ctx),
-  );
-  const stateAfter = structuredClone(node.state);
+  const stateBefore = node.snapshot();
+  const effects = runHandler(sim, node, stepIdx, () => node.onTimer!(tRec.timer));
+  const stateAfter = node.snapshot();
 
   sim.activations.push({
     trigger: { kind: 'timer', timerId: tId },
