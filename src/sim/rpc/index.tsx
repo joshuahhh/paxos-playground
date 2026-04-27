@@ -42,20 +42,23 @@ function renderAMOAppState(state: string[]): string {
 // # Messages
 
 export type PBMsg =
-  | { tag: 'request'; command: AMOCommand }
-  | { tag: 'response'; result: AMOResult };
+  | { type: 'request'; command: AMOCommand }
+  | { type: 'response'; result: AMOResult };
 
 // # Client
 
 type ClientTimer = {
-  tag: 'retryRequest';
+  type: 'retryRequest';
   seqNum: number;
 };
 
 class Client extends Node<PBMsg, ClientTimer> {
   status:
-    | { tag: 'idle'; nextSeqNum: number }
-    | { tag: 'pending'; command: AMOCommand } = { tag: 'idle', nextSeqNum: 0 };
+    | { type: 'idle'; nextSeqNum: number }
+    | { type: 'pending'; command: AMOCommand } = {
+    type: 'idle',
+    nextSeqNum: 0,
+  };
 
   constructor(
     addr: NodeAddr,
@@ -69,7 +72,7 @@ class Client extends Node<PBMsg, ClientTimer> {
       this.log(`No server to send request to`);
       return;
     }
-    if (this.status.tag === 'pending') {
+    if (this.status.type === 'pending') {
       this.log(`Request already outstanding; I can't make another`);
       return;
     }
@@ -79,19 +82,19 @@ class Client extends Node<PBMsg, ClientTimer> {
       seqNum: this.status.nextSeqNum,
       text: `${this.self}-${this.status.nextSeqNum}`,
     };
-    this.status = { tag: 'pending', command };
-    this.sendMessage(this.server, { tag: 'request', command });
-    this.setTimer({ tag: 'retryRequest', seqNum: command.seqNum });
+    this.status = { type: 'pending', command };
+    this.sendMessage(this.server, { type: 'request', command });
+    this.setTimer({ type: 'retryRequest', seqNum: command.seqNum });
   }
 
   handleMessage(_from: NodeAddr, msg: PBMsg) {
-    if (msg.tag === 'response') {
-      if (this.status.tag === 'idle') {
+    if (msg.type === 'response') {
+      if (this.status.type === 'idle') {
         this.log('Ignore: No command pending');
-      } else if (this.status.tag === 'pending') {
+      } else if (this.status.type === 'pending') {
         if (this.status.command.seqNum === msg.result.seqNum) {
           this.log('Result: ' + msg.result.state.join(', '));
-          this.status = { tag: 'idle', nextSeqNum: msg.result.seqNum + 1 };
+          this.status = { type: 'idle', nextSeqNum: msg.result.seqNum + 1 };
         } else {
           this.log('Ignore: Wrong sequence number');
         }
@@ -102,19 +105,19 @@ class Client extends Node<PBMsg, ClientTimer> {
   }
 
   onTimer(timer: ClientTimer) {
-    if (timer.tag === 'retryRequest') {
-      if (this.status.tag !== 'pending') {
+    if (timer.type === 'retryRequest') {
+      if (this.status.type !== 'pending') {
         this.log('Ignore: No command pending');
       } else if (this.status.command.seqNum !== timer.seqNum) {
         this.log('Ignore: Wrong sequence number');
       } else {
         this.log('Retrying request');
         this.sendMessage(this.server, {
-          tag: 'request',
+          type: 'request',
           command: this.status.command,
         });
         this.setTimer({
-          tag: 'retryRequest',
+          type: 'retryRequest',
           seqNum: this.status.command.seqNum,
         });
       }
@@ -122,9 +125,9 @@ class Client extends Node<PBMsg, ClientTimer> {
   }
 
   renderTimer(timer: ClientTimer): string {
-    if (timer.tag === 'retryRequest') {
+    if (timer.type === 'retryRequest') {
       return `retryRequest(${timer.seqNum})`;
-    } else assertNever(timer.tag);
+    } else assertNever(timer.type);
   }
 }
 
@@ -134,9 +137,9 @@ class Server extends Node<PBMsg> {
   app: AMOApp = { state: [], latestResultByClient: {} };
 
   handleMessage(from: NodeAddr, msg: PBMsg) {
-    if (msg.tag === 'request') {
+    if (msg.type === 'request') {
       const result = executeAMOApp(this.app, msg.command);
-      this.sendMessage(from, { tag: 'response', result });
+      this.sendMessage(from, { type: 'response', result });
     } else {
       this.log('Ignore: Unexpected message');
     }
@@ -168,9 +171,9 @@ class Server extends Node<PBMsg> {
 // # Sim
 
 const renderMessage = (m: PBMsg): string => {
-  if (m.tag === 'request') {
+  if (m.type === 'request') {
     return `request(${m.command.seqNum}, ${m.command.text})`;
-  } else if (m.tag === 'response') {
+  } else if (m.type === 'response') {
     return `response(${m.result.seqNum}, ${renderAMOAppState(m.result.state)})`;
   } else {
     assertNever(m);

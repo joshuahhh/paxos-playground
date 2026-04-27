@@ -1,5 +1,5 @@
-import type { Widget } from '../engine';
 import { Acceptor, type PaxosMsg } from '.';
+import type { Widget } from '../engine';
 
 export const PaxosWidget: Widget<PaxosMsg> = ({ sim }) => {
   const acceptors = sim.nodeOrder.filter(
@@ -9,8 +9,8 @@ export const PaxosWidget: Widget<PaxosMsg> = ({ sim }) => {
   const proposalNumbers = new Set<number>();
   const accepted = new Set<string>(); // `${acceptor}:${proposalNumber}`
   for (const m of Object.values(sim.messages)) {
-    if (m.msg.tag === '1a') proposalNumbers.add(m.msg.proposalNumber);
-    if (m.msg.tag === '2b')
+    if (m.msg.type === '1a') proposalNumbers.add(m.msg.proposalNumber);
+    if (m.msg.type === '2b')
       accepted.add(`${m.from}:${m.msg.proposal.proposalNumber}`);
   }
   const rows = [...proposalNumbers].sort((a, b) => a - b);

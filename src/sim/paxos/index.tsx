@@ -16,14 +16,14 @@ function renderProposal(p: Proposal | undefined) {
 }
 
 export type PaxosMsg =
-  | { tag: '1a'; proposalNumber: number }
+  | { type: '1a'; proposalNumber: number }
   | {
-      tag: '1b';
+      type: '1b';
       proposalNumber: number;
       highestProposalAccepted: Proposal | undefined;
     }
-  | { tag: '2a'; proposal: Proposal }
-  | { tag: '2b'; proposal: Proposal };
+  | { type: '2a'; proposal: Proposal }
+  | { type: '2b'; proposal: Proposal };
 
 function majority(n: number) {
   return Math.floor(n / 2) + 1;
@@ -55,7 +55,7 @@ class Proposer extends Node<PaxosMsg> {
     };
     for (const acceptor of this.acceptors) {
       this.sendMessage(acceptor, {
-        tag: '1a',
+        type: '1a',
         proposalNumber: nextProposalNumber,
       });
     }
@@ -63,7 +63,7 @@ class Proposer extends Node<PaxosMsg> {
   }
 
   handleMessage(from: NodeAddr, msg: PaxosMsg) {
-    if (msg.tag !== '1b') return;
+    if (msg.type !== '1b') return;
     if (!this.phase1State) {
       this.log(`I'm not in phase 1`);
       return;
@@ -103,7 +103,7 @@ class Proposer extends Node<PaxosMsg> {
         this.log(`Need to switch proposal to ${myProposal.value}`);
       }
       for (const acceptor of this.acceptors) {
-        this.sendMessage(acceptor, { tag: '2a', proposal: myProposal });
+        this.sendMessage(acceptor, { type: '2a', proposal: myProposal });
       }
       this.phase1State = undefined;
     }
@@ -124,7 +124,7 @@ export class Acceptor extends Node<PaxosMsg> {
   }
 
   handleMessage(from: NodeAddr, msg: PaxosMsg) {
-    if (msg.tag === '1a') {
+    if (msg.type === '1a') {
       if (msg.proposalNumber <= (this.highestProposalNumberSeen ?? -Infinity)) {
         this.log("that's stale");
         return;
@@ -132,11 +132,11 @@ export class Acceptor extends Node<PaxosMsg> {
 
       this.highestProposalNumberSeen = msg.proposalNumber;
       this.sendMessage(from, {
-        tag: '1b',
+        type: '1b',
         proposalNumber: msg.proposalNumber,
         highestProposalAccepted: this.highestProposalAccepted,
       });
-    } else if (msg.tag === '2a') {
+    } else if (msg.type === '2a') {
       if (
         msg.proposal.proposalNumber <
         (this.highestProposalNumberSeen ?? -Infinity)
@@ -148,7 +148,7 @@ export class Acceptor extends Node<PaxosMsg> {
       }
       this.highestProposalAccepted = msg.proposal;
       for (const learner of this.learners) {
-        this.sendMessage(learner, { tag: '2b', proposal: msg.proposal });
+        this.sendMessage(learner, { type: '2b', proposal: msg.proposal });
       }
     }
   }
@@ -178,7 +178,7 @@ class Learner extends Node<PaxosMsg> {
   }
 
   handleMessage(_from: NodeAddr, msg: PaxosMsg) {
-    if (msg.tag !== '2b') return;
+    if (msg.type !== '2b') return;
     let proposalWithCount = this.proposalsWithCounts.find((p) =>
       _.isEqual(p.proposal, msg.proposal),
     );
@@ -201,14 +201,14 @@ class Learner extends Node<PaxosMsg> {
 // # Sim
 
 const renderMessage = (m: PaxosMsg): string => {
-  if (m.tag === '1a') {
-    return `${m.tag}(${m.proposalNumber})`;
-  } else if (m.tag === '1b') {
-    return `${m.tag}(${m.proposalNumber}, ${renderProposal(m.highestProposalAccepted)})`;
-  } else if (m.tag === '2a') {
-    return `${m.tag}(${renderProposal(m.proposal)})`;
-  } else if (m.tag === '2b') {
-    return `${m.tag}(${renderProposal(m.proposal)})`;
+  if (m.type === '1a') {
+    return `${m.type}(${m.proposalNumber})`;
+  } else if (m.type === '1b') {
+    return `${m.type}(${m.proposalNumber}, ${renderProposal(m.highestProposalAccepted)})`;
+  } else if (m.type === '2a') {
+    return `${m.type}(${renderProposal(m.proposal)})`;
+  } else if (m.type === '2b') {
+    return `${m.type}(${renderProposal(m.proposal)})`;
   } else assertNever(m);
 };
 

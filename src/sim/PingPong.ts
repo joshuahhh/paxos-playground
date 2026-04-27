@@ -1,27 +1,30 @@
 import { createSimulation, type Simulation } from './engine';
 import { Node, type NodeAddr } from './types';
 
-export type PingMsg = { tag: 'ping'; n: number } | { tag: 'pong'; n: number };
+export type PingMsg = { type: 'ping'; n: number } | { type: 'pong'; n: number };
 
 class Ping extends Node<PingMsg> {
   sent: number = 0;
   received: number = 0;
 
-  constructor(addr: NodeAddr, public peers: NodeAddr[]) {
+  constructor(
+    addr: NodeAddr,
+    public peers: NodeAddr[],
+  ) {
     super(addr);
   }
 
   doPingAll() {
     for (const peer of this.peers) {
       this.sent += 1;
-      this.sendMessage(peer, { tag: 'ping', n: this.sent });
+      this.sendMessage(peer, { type: 'ping', n: this.sent });
     }
   }
 
   handleMessage(from: NodeAddr, msg: PingMsg) {
     this.received += 1;
-    if (msg.tag === 'ping') {
-      this.sendMessage(from, { tag: 'pong', n: msg.n });
+    if (msg.type === 'ping') {
+      this.sendMessage(from, { type: 'pong', n: msg.n });
     }
   }
 
@@ -30,7 +33,7 @@ class Ping extends Node<PingMsg> {
   }
 }
 
-const renderPingMsg = (m: PingMsg): string => `${m.tag}(${m.n})`;
+const renderPingMsg = (m: PingMsg): string => `${m.type}(${m.n})`;
 
 export function createPingPongSim(): Simulation<PingMsg> {
   return createSimulation<PingMsg>({
