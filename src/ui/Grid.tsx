@@ -55,7 +55,7 @@ export function Grid<Msg>({
     const node = getActivationNode(sim, act);
     let bump = bottomRow < 0;
     if (!bump && rowHasCol[bottomRow]?.[node]) bump = true;
-    if (!bump && act.trigger.kind === 'receive') {
+    if (!bump && act.trigger.type === 'receive') {
       const senderIdx = findSender(sim, act.trigger.messageId);
       if (rowOf[senderIdx] === bottomRow) bump = true;
     }
@@ -68,7 +68,7 @@ export function Grid<Msg>({
   });
 
   const pendingIds = Object.keys(sim.messages).filter(
-    (id) => messageStatus(sim, id).kind === 'pending',
+    (id) => messageStatus(sim, id).type === 'pending',
   );
   const pendingTargetRow: Record<MessageId, number> = {};
   for (const id of pendingIds) {
@@ -80,7 +80,7 @@ export function Grid<Msg>({
   }
 
   const pendingTimerIds = Object.keys(sim.timers).filter(
-    (id) => timerStatus(sim, id).kind === 'pending',
+    (id) => timerStatus(sim, id).type === 'pending',
   );
   const pendingTimerRow: Record<TimerId, number> = {};
   for (const id of pendingTimerIds) {
@@ -159,7 +159,7 @@ export function Grid<Msg>({
     const startX = colCenterX(m.from);
     const startY = cellBottomY(sendRow, senderIdx);
 
-    if (status.kind === 'delivered') {
+    if (status.type === 'delivered') {
       const recvRow = rowOf[status.receiveActivationIdx];
       if (recvRow === undefined) continue;
       const endX = colCenterX(m.to);
@@ -174,7 +174,7 @@ export function Grid<Msg>({
           color="#2a6"
         />,
       );
-    } else if (status.kind === 'dropped') {
+    } else if (status.type === 'dropped') {
       const endX = colCenterX(m.to);
       const targetRow = sendRow + 1;
       const endY = targetRow < rowYs.length ? rowTopY(targetRow) : startY + 40;
@@ -212,7 +212,7 @@ export function Grid<Msg>({
           </button>
         </div>,
       );
-    } else if (status.kind === 'pending') {
+    } else if (status.type === 'pending') {
       const endX = colCenterX(m.to);
       const endY = rowTopY(pendingTargetRow[id]);
       arrows.push(
@@ -267,7 +267,7 @@ export function Grid<Msg>({
     const tNode = sim.nodes[t.node];
     const timerLabel = `⏰ ${tNode.renderTimer ? tNode.renderTimer(t.timer) : JSON.stringify(t.timer)}`;
 
-    if (status.kind === 'fired') {
+    if (status.type === 'fired') {
       const firedRow = rowOf[status.firedActivationIdx];
       if (firedRow === undefined) continue;
       const endY = rowTopY(firedRow);
@@ -379,7 +379,7 @@ export function Grid<Msg>({
           : null;
         const stateContent = snapshotNode?.renderState!();
         const logs = act.effects.flatMap((e) =>
-          e.kind === 'log' ? [e.message] : [],
+          e.type === 'log' ? [e.message] : [],
         );
         return (
           <div
@@ -388,7 +388,7 @@ export function Grid<Msg>({
               if (el) cellRefs.current.set(idx, el);
               else cellRefs.current.delete(idx);
             }}
-            className={`event-cell event-${act.trigger.kind}`}
+            className={`event-cell event-${act.trigger.type}`}
             style={{
               position: 'absolute',
               left,
@@ -397,9 +397,9 @@ export function Grid<Msg>({
             }}
           >
             <div className="event-title">
-              {act.trigger.kind === 'action'
+              {act.trigger.type === 'action'
                 ? `▶ ${act.trigger.actionName}`
-                : act.trigger.kind === 'receive'
+                : act.trigger.type === 'receive'
                   ? `▶ ${labelFor(sim.messages[act.trigger.messageId].msg as Msg)}`
                   : (() => {
                       const tRec = sim.timers[act.trigger.timerId];

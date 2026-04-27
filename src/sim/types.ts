@@ -55,14 +55,14 @@ export abstract class Node<Msg, Tmr = unknown> {
 export type AnyNode<Msg> = Node<Msg, any>;
 
 export type Trigger =
-  | { kind: 'action'; node: NodeAddr; actionName: string }
-  | { kind: 'receive'; messageId: MessageId }
-  | { kind: 'timer'; timerId: TimerId };
+  | { type: 'action'; node: NodeAddr; actionName: string }
+  | { type: 'receive'; messageId: MessageId }
+  | { type: 'timer'; timerId: TimerId };
 
 export type Effect =
-  | { kind: 'log'; message: string }
-  | { kind: 'send'; messageId: MessageId }
-  | { kind: 'timer'; timerId: TimerId };
+  | { type: 'log'; message: string }
+  | { type: 'send'; messageId: MessageId }
+  | { type: 'timer'; timerId: TimerId };
 
 export interface Activation {
   trigger: Trigger;
@@ -84,6 +84,6 @@ export interface TimerRecord {
   timer: unknown;
 }
 
-export type Step = Trigger | { kind: 'drop'; messageId: MessageId };
+export type Step = Trigger | { type: 'drop'; messageId: MessageId };
 
 export type Schedule = Step[];

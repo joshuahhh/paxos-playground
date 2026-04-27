@@ -43,11 +43,11 @@ export function SchedulePlayer<Msg>({
         <Grid
           sim={sim}
           onAction={(node, actionName) =>
-            pushStep({ kind: 'action', node, actionName })
+            pushStep({ type: 'action', node, actionName })
           }
-          onDeliver={(messageId) => pushStep({ kind: 'receive', messageId })}
-          onDrop={(messageId) => pushStep({ kind: 'drop', messageId })}
-          onTimerExpire={(timerId) => pushStep({ kind: 'timer', timerId })}
+          onDeliver={(messageId) => pushStep({ type: 'receive', messageId })}
+          onDrop={(messageId) => pushStep({ type: 'drop', messageId })}
+          onTimerExpire={(timerId) => pushStep({ type: 'timer', timerId })}
         />
         {sim.widget && <WidgetPanel sim={sim} />}
       </div>
