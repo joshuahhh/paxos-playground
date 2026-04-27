@@ -3,6 +3,7 @@ import { createSimulation, type Simulation } from '../engine';
 import { Node, type NodeAddr } from '../types';
 import {
   executeAMOApp,
+  newAMOApp,
   renderAMOAppState,
   type AMOApp,
   type AMOCommand,
@@ -104,7 +105,7 @@ class Client extends Node<PBMsg, ClientTimer> {
 // # Server
 
 class Server extends Node<PBMsg> {
-  app: AMOApp = { state: [], latestResultByClient: {} };
+  app: AMOApp = newAMOApp();
 
   handleMessage(from: NodeAddr, msg: PBMsg) {
     if (msg.type === 'request') {

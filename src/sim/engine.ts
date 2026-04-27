@@ -328,10 +328,11 @@ export function runSchedule<Msg>(
     try {
       applyStep(sim, i, step);
     } catch (e) {
+      console.error(e);
       return {
         sim,
         replayedSteps: i,
-        error: `step ${i} (${step.type}): ${e instanceof Error ? e.message : String(e)}`,
+        error: `step ${i} (${JSON.stringify(step)}): ${e instanceof Error ? e.message : String(e)}`,
       };
     }
   }

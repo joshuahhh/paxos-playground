@@ -265,7 +265,9 @@ export function Grid<Msg>({
     const startY = cellBottomY(setRow, setterIdx);
     const endX = startX;
     const tNode = sim.nodes[t.node];
-    const timerLabel = `⏰ ${tNode.renderTimer ? tNode.renderTimer(t.timer) : JSON.stringify(t.timer)}`;
+    const timerLabel = tNode.renderTimer
+      ? tNode.renderTimer(t.timer)
+      : JSON.stringify(t.timer);
 
     if (status.type === 'fired') {
       const firedRow = rowOf[status.firedActivationIdx];
@@ -406,7 +408,10 @@ export function Grid<Msg>({
                     : (() => {
                         const tRec = sim.timers[act.trigger.timerId];
                         const tNode = sim.nodes[tRec.node];
-                        return `⏰ ${tNode.renderTimer ? tNode.renderTimer(tRec.timer) : JSON.stringify(tRec.timer)}`;
+                        const label = tNode.renderTimer
+                          ? tNode.renderTimer(tRec.timer)
+                          : JSON.stringify(tRec.timer);
+                        return `⏰ ${label}`;
                       })()}
             </div>
             {logs.length > 0 && (

@@ -19,6 +19,10 @@ export type AMOApp = {
   latestResultByClient: { [client: NodeAddr]: AMOResult };
 };
 
+export function newAMOApp(): AMOApp {
+  return { state: [], latestResultByClient: {} };
+}
+
 export function executeAMOApp(app: AMOApp, command: AMOCommand): AMOResult {
   const latestResult = app.latestResultByClient[command.client];
   if (latestResult && latestResult.seqNum >= command.seqNum) {
@@ -31,6 +35,21 @@ export function executeAMOApp(app: AMOApp, command: AMOCommand): AMOResult {
   }
 }
 
+export function renderAMOCommand(command: AMOCommand): string {
+  return `AMOCommand(${command.seqNum}, ${command.client}, ${command.text})`;
+}
+
+export function renderAMOResult(result: AMOResult): string {
+  return `AMOResult(${result.seqNum}, ${renderAMOAppState(result.state)})`;
+}
+
 export function renderAMOAppState(state: string[]): string {
   return `[${state.join(', ')}]`;
+}
+
+export function renderAMOApp(app: AMOApp): string {
+  const pt2 = Object.entries(app.latestResultByClient)
+    .map(([client, result]) => `${client}: ${renderAMOResult(result)}`)
+    .join(', ');
+  return `AMOApp(${renderAMOAppState(app.state)}, ${pt2})`;
 }

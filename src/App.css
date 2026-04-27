@@ -171,6 +171,11 @@
   overflow: hidden;
 }
 
+.event-init {
+  background: #3a2a4d;
+  border: 1px solid #7a4aa0;
+}
+
 .event-action {
   background: #2a3a4d;
   border: 1px solid #4a7aa0;

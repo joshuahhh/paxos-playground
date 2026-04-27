@@ -1,10 +1,12 @@
 import { createPaxosSim } from './sim/paxos';
 import { createPingPongSim } from './sim/PingPong';
+import { createPrimaryBackupSim } from './sim/primary-backup';
 import { createRPCSim } from './sim/rpc';
 
 export const sims = {
   paxos: { label: 'Paxos', create: createPaxosSim },
   rpc: { label: 'RPC', create: createRPCSim },
+  primaryBackup: { label: 'Primary-Backup', create: createPrimaryBackupSim },
   pingPong: { label: 'Ping pong', create: createPingPongSim },
 };
 
