@@ -52,10 +52,10 @@
   cursor: pointer;
 }
 
-.widget-panel {
+.widget-panel,
+.auto-panel {
   position: fixed;
   bottom: 20px;
-  right: 20px;
   width: fit-content;
   background: #222;
   border: 1px solid #444;
@@ -64,6 +64,49 @@
   font-size: 12px;
   max-width: 360px;
   z-index: 10;
+}
+
+.widget-panel {
+  right: 20px;
+}
+
+.auto-panel {
+  left: 20px;
+}
+
+.auto-panel.closed .widget-header {
+  border-bottom: none;
+  border-radius: 6px;
+}
+
+.auto-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.auto-row:last-child {
+  margin-bottom: 0;
+}
+
+.auto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.auto-label {
+  width: 70px;
+  opacity: 0.8;
+}
+
+.auto-value {
+  width: 50px;
+  text-align: right;
+  font-family: ui-monospace, monospace;
+  opacity: 0.85;
 }
 
 .widget-header {

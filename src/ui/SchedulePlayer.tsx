@@ -1,8 +1,10 @@
-import { useCallback, useMemo } from 'react';
-import { runSchedule, type Simulation } from '../sim/engine';
+import { useCallback, useEffect, useMemo } from 'react';
+import { messageStatus, runSchedule, type Simulation } from '../sim/engine';
 import type { Schedule, Step } from '../sim/types';
+import { AutoPanel } from './AutoPanel';
 import { Grid } from './Grid';
 import { WidgetPanel } from './WidgetPanel';
+import { usePersistedState } from '../util/usePersistedState';
 
 interface Props<Msg> {
   createSim: () => Simulation<Msg>;
@@ -32,6 +34,36 @@ export function SchedulePlayer<Msg>({
     [cursor, setSchedule, setCursor],
   );
 
+  const [autoOn, setAutoOn] = usePersistedState<boolean>(
+    'auto-panel:on',
+    false,
+  );
+  const [autoDelayMs, setAutoDelayMs] = usePersistedState<number>(
+    'auto-panel:delayMs',
+    300,
+  );
+  const [autoReliability, setAutoReliability] = usePersistedState<number>(
+    'auto-panel:reliability',
+    1,
+  );
+
+  useEffect(() => {
+    if (!autoOn) return;
+    const pendingIds = Object.keys(sim.messages).filter(
+      (id) => messageStatus(sim, id).type === 'pending',
+    );
+    if (pendingIds.length === 0) return;
+    const handle = setTimeout(() => {
+      const id = pendingIds[Math.floor(Math.random() * pendingIds.length)];
+      if (Math.random() < autoReliability) {
+        pushStep({ type: 'receive', messageId: id });
+      } else {
+        pushStep({ type: 'drop', messageId: id });
+      }
+    }, autoDelayMs);
+    return () => clearTimeout(handle);
+  }, [autoOn, autoDelayMs, autoReliability, sim, pushStep]);
+
   return (
     <>
       {error && (
@@ -51,6 +83,12 @@ export function SchedulePlayer<Msg>({
         />
         {sim.widget && <WidgetPanel sim={sim} />}
       </div>
+      <AutoPanel
+        settings={{ on: autoOn, delayMs: autoDelayMs, reliability: autoReliability }}
+        setOn={setAutoOn}
+        setDelayMs={setAutoDelayMs}
+        setReliability={setAutoReliability}
+      />
     </>
   );
 }

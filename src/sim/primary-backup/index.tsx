@@ -243,16 +243,15 @@ class Client extends Node<PBMsg, ClientTimer> {
         this.log('Ignore: No command pending');
       } else if (this.status.command.seqNum !== timer.seqNum) {
         this.log('Ignore: Wrong sequence number');
+      } else if (!this.view) {
+        this.log('Ignore: No view available');
       } else {
         this.log('Retrying request');
-        this.sendMessage(this.viewServer, {
+        this.sendMessage(this.view.primary, {
           type: 'request',
           command: this.status.command,
         });
-        this.setTimer({
-          type: 'retryRequest',
-          seqNum: this.status.command.seqNum,
-        });
+        this.setTimer(timer);
       }
     } else if (timer.type === 'getView') {
       this.sendMessage(this.viewServer, { type: 'getView' });
@@ -307,12 +306,8 @@ class Server extends Node<PBMsg, ServerTimer> {
     // now state-specific init code...
     switch (this.state.type) {
       case 'primary-pre-state-transfer':
-        this.sendMessage(this.state.view.backup, {
-          type: 'stateTransfer',
-          viewNum: this.state.view.viewNum,
-          app: this.state.app,
-        });
-        this.setTimer({ type: 'retryStateTransfer' });
+        // this onTimer is where state transfer lives
+        this.onTimer({ type: 'retryStateTransfer' });
         break;
       default:
       // do nothing
@@ -467,7 +462,14 @@ class Server extends Node<PBMsg, ServerTimer> {
         this.setTimer(timer);
         return;
       case 'retryStateTransfer':
-        this.log('TODO');
+        if (this.state.type === 'primary-pre-state-transfer') {
+          this.sendMessage(this.state.view.backup, {
+            type: 'stateTransfer',
+            viewNum: this.state.view.viewNum,
+            app: this.state.app,
+          });
+          this.setTimer({ type: 'retryStateTransfer' });
+        }
         return;
       default:
         assertNever(timer);
